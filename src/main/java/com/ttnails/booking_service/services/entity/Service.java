@@ -3,6 +3,8 @@ package com.ttnails.booking_service.services.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
+
 @Entity
 @Table(name = "services")
 @Getter
@@ -46,6 +48,22 @@ public class Service {
     @Column(nullable = false)
     @Builder.Default
     private boolean active = true;
+
+    // ==================== Sprint 3: thuế / kế toán ====================
+
+    /** Tỷ lệ VAT riêng của dịch vụ; null = dùng tax_config hiện hành. */
+    @Column(name = "tax_rate", precision = 5, scale = 2)
+    private BigDecimal taxRate;
+
+    /** Mã thuế DATEV/DSFinV-K; null = dùng cấu hình chung. */
+    @Column(name = "tax_code", length = 16)
+    private String taxCode;
+
+    @Column(name = "revenue_account", length = 16)
+    private String revenueAccount;
+
+    @Column(name = "cost_center", length = 32)
+    private String costCenter;
 
     public int effectiveDuration() {
         return duration != null && duration > 0 ? duration : 30;

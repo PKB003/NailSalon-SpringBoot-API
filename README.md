@@ -20,9 +20,11 @@ docker compose up --build
 - Health: http://localhost:8080/actuator/health (Docker healthcheck dùng endpoint này)
 - MySQL có healthcheck; app chỉ start khi MySQL healthy.
 - Flyway tự chạy `V1__init.sql` + `V2__sprint1_staff_availability.sql` +
-  `V3__sprint2_booking_v2.sql` trước khi Hibernate khởi động (`ddl-auto=none`).
+  `V3__sprint2_booking_v2.sql` + `V4__sprint3_billing_tax_tse.sql` trước khi Hibernate
+  khởi động (`ddl-auto=none`).
 - Lần chạy đầu seed: admin, 6 dịch vụ mẫu, 1 chi nhánh `Europe/Berlin`, 3 thợ
-  (Minh/Linh/Hoa) + kỹ năng + ca 09:00–18:00 Mon–Sat trong 14 ngày.
+  (Minh/Linh/Hoa) + kỹ năng + ca 09:00–18:00 Mon–Sat trong 14 ngày, `tax_config` (§19)
+  và `deposit_policy` (tắt, 20%).
 
 > **Đổi `MYSQL_ROOT_PASSWORD` sau lần chạy đầu?** MySQL chỉ dùng biến này khi khởi tạo
 > volume. Nếu đổi, phải `docker compose down -v` (xoá dữ liệu dev) rồi `up` lại, nếu không
@@ -68,9 +70,15 @@ Trên Windows PowerShell dùng `$env:JWT_SECRET_KEY="..."` thay cho `export`.
   - `IdempotencyTest` (3) — replay cùng key, cùng key khác payload → 409, không key → 2 booking.
   - `WaitlistTest` (3) — chống spam trùng, huỷ booking → NOTIFIED + notify, public/staff auth.
   - `Sprint2AdminApiTest` (3) — audit log + RBAC, phân trang/filter/sort booking & customer.
-- **Sprint 3 (đang làm):**
+- **Sprint 3:**
   - `TseStatusTest` (6) — TSE mặc định tắt/no-op, `GET /tse/status` RBAC + không lộ secret,
     mask id, `hasCredentials=false`.
+  - `FiskalyTseClientTest` (4) — fake HTTP server: auth + cache token, PUT/PATCH đúng path,
+    parse signature/QR, retry 5xx cùng `tx_id`, 409 → GET, auth fail không retry.
+  - `Sprint3BillingTest` (14) — checkout/split/idempotency, tip 80/20, refund, Storno,
+    Z-report, VAT/commission, DATEV, DSFinV-K, PDF §14, deposit, tax engine,
+    chuyển §19 ↔ 19%, cấp số hoá đơn 20 thread.
+  - `FlywayMigrationTest` — chạy V1→V4 trên DB trống (H2 MODE=MySQL).
 - JaCoCo gate: instruction coverage ≥ 25% (S1 thực tế ~73%, line ~77%, branch ~52%).
   Mục tiêu dài hạn theo Plan §7.3: line ≥ 70%, branch ≥ 60%.
 
@@ -102,6 +110,12 @@ Mọi cấu hình nhạy cảm đọc từ biến môi trường (xem [.env.exam
 | `FISKALY_BASE_URL` / `FISKALY_TSS_ID` / `FISKALY_CLIENT_ID` | S3 | Sandbox/production; xem [docs/tse/fiskaly-setup.md](docs/tse/fiskaly-setup.md) |
 | `FISKALY_API_KEY` / `FISKALY_API_SECRET` | S3 | Secret manager — **không commit** |
 | `FISKALY_TIMEOUT_MS` / `FISKALY_RETRY_*` | | Timeout 3000ms, retry 3 lần, backoff 500ms |
+| `BILLING_SELLER_NAME` / `_ADDRESS` / `_TAX_NUMBER` / `_VAT_ID` | S3 | Thông tin người bán trên hoá đơn (§14 UStG) |
+| `BILLING_INVOICE_PREFIX` | | Mặc định `RE` — số hoá đơn `RE-YYYY-NNNNNN` |
+| `BILLING_TAX_MODE` / `_TAX_RATE` | | `SMALL_BUSINESS` (§19, 0%) hoặc `STANDARD_19`; DB `tax_config` là nguồn sau seed |
+| `BILLING_TIP_STAFF_SHARE` | | Mặc định `0.80` — phần tip của thợ (D15) |
+| `BILLING_DEPOSIT_ENABLED` / `_PERCENT` | | Mặc định `false` / `20.00` (D4) |
+| `DATEV_*` | S3 | Số tài khoản/đơn vị tư vấn; xuất DATEV đang là **DRAFT** |
 
 `src/main/resources/application.properties` chỉ chứa **giá trị dev mặc định**;
 secret thật override bằng env. Không commit `.env`.
@@ -118,6 +132,7 @@ secret thật override bằng env. Không commit `.env`.
 - [Flyway migrate & rollback V1](docs/db/rollback-V1.md)
 - [Flyway migrate & rollback V2 (Sprint 1)](docs/db/rollback-V2.md)
 - [Flyway migrate & rollback V3 (Sprint 2)](docs/db/rollback-V3.md)
+- [Flyway migrate & rollback V4 (Sprint 3)](docs/db/rollback-V4.md)
 - [Ghi chú Sprint 2 cho frontend (S2-10)](docs/sprint2-frontend-notes.md)
 - [fiskaly SIGN DE — sandbox & tích hợp](docs/tse/fiskaly-setup.md)
 - [Thiết kế TSE — fiskaly SIGN DE (S3)](docs/tse/tse-design.md)
@@ -170,18 +185,34 @@ Rollback migration: [docs/db/rollback-V2.md](docs/db/rollback-V2.md).
 Chi tiết endpoint + ví dụ JSON: [API-ENDPOINTS.md](API-ENDPOINTS.md).
 Rollback migration: [docs/db/rollback-V3.md](docs/db/rollback-V3.md).
 
-## Sprint 3 — POS, Payment, Invoice & Tax (đang làm)
+## Sprint 3 — POS, Payment, Invoice & Tax
 
-Bắt đầu 2026-11-20, ưu tiên phần TSE/fiskaly trước (chưa đăng ký key).
+Backend hoàn thiện **2026-11-29** (TSE thật chờ key fiskaly):
 
-- **S3-09/TSE groundwork:** module `tse` với `TseClient`, `NoopTseClient`,
-  `TseProperties`, `GET /tse/status` (MANAGER/ADMIN).
-  Mặc định `FISKALY_ENABLED=false` → checkout không phụ thuộc TSE, giao dịch ở trạng thái
-  `SKIPPED`. Bật `true` khi chưa triển khai client sẽ fail-fast để tránh ký giả.
-- **Chưa làm (chờ key fiskaly):** gọi API thật, migration `tse_transaction`, retry job,
-  QR trên receipt, DSFinV-K.
-- Thiết kế + runbook: [docs/tse/tse-design.md](docs/tse/tse-design.md).
-- Trạng thái task Sprint 3: [docs/sprint3/README.md](docs/sprint3/README.md).
+- **Schema V4:** `tax_config`, `deposit_policy`, `invoice_sequence`, `invoice`,
+  `invoice_line`, `payment`, `refund`, `tip_allocation`, `tip_payout`, `cash_session`,
+  `cash_movement`, `z_report`, `deposit`, `tse_transaction`; cột thuế trên `services`.
+- **S3-01/02** `POST /invoices/checkout` — hoá đơn từ booking thực tế, discount, tip,
+  split payment (`CASH`/`CARD`/`BANK_TRANSFER`), idempotent qua `Idempotency-Key`;
+  tổng payment phải khớp `amountDue`.
+- **S3-04** tax engine §19 / VAT 19% + snapshot; đổi qua `PUT /tax-config`
+  (`SMALL_BUSINESS` ↔ `STANDARD_19`) không ảnh hưởng hoá đơn cũ.
+- **S3-05** số hoá đơn `RE-YYYY-NNNNNN` bằng row lock (20 thread không trùng),
+  PDF §14 UStG (`GET /invoices/{id}/pdf`), Storno tạo chứng từ âm + hoàn payment.
+- **S3-06** tip 80/20, không VAT/không loyalty, payout + báo cáo commission.
+- **S3-07** ca quỹ + Kassenbuch + Z-report bất biến khi đóng ca.
+- **S3-08** báo cáo VAT tháng, commission; xuất DATEV CSV CP1252 (**DRAFT**).
+- **S3-09/TSE** `FiskalyTseClient` REST thật (auth cache, retry cùng `tx_id`,
+  409 → GET, PATCH qua JDK HttpClient), `TseSigningService` lưu `PENDING/FAILED`,
+  API `GET /tse/status`, `GET /tse/transactions`, `POST /tse/transactions/{txId}/retry`.
+  Mặc định `FISKALY_ENABLED=false` → giao dịch `SKIPPED`, checkout không phụ thuộc TSE.
+- **S3-11** DSFinV-K ZIP (**DRAFT**, chờ version/format Steuerberater).
+- **S3-03** cọc booking qua `PaymentGateway` + `ManualPaymentGateway` (Stripe sau).
+
+Chi tiết endpoint + ví dụ JSON: [API-ENDPOINTS.md](API-ENDPOINTS.md).
+Rollback migration: [docs/db/rollback-V4.md](docs/db/rollback-V4.md).
+Thiết kế + runbook TSE: [docs/tse/tse-design.md](docs/tse/tse-design.md).
+Trạng thái task Sprint 3: [docs/sprint3/README.md](docs/sprint3/README.md).
 
 ## CI
 

@@ -8,11 +8,12 @@
 > **Thiết kế kỹ thuật đầy đủ:** [tse-design.md](tse-design.md) — data model, retry,
 > state machine, DSFinV-K, testing và activation runbook.
 
-## 0. Trạng thái hiện tại (2026-11-20)
+## 0. Trạng thái hiện tại (2026-11-29)
 
 > ⛔ **Chưa đăng ký key với fiskaly.** Không có API key/TSS/client, không gọi API thật.
-> Code hiện tại là khung `TseClient` + `NoopTseClient`; bật `FISKALY_ENABLED=true`
-> sẽ **fail-fast** vì `FiskalyTseClient` chưa triển khai (S3-T10).
+> Client REST (`FiskalyTseClient`), orchestration (`TseSigningService`), bảng
+> `tse_transaction` và retry API đã hoàn tất; test bằng HTTP server giả.
+> `FISKALY_ENABLED=false` — bật `true` khi thiếu credential sẽ **fail-fast**.
 
 - [ ] Có tài khoản fiskaly sandbox
 - [ ] Có `FISKALY_API_KEY` / `FISKALY_API_SECRET`
@@ -121,12 +122,13 @@ com.ttnails.booking_service.tse
 ├── client
 │   ├── TseClient              (interface: start, finish, status)
 │   ├── NoopTseClient          (enabled=false → SKIPPED, không gọi mạng)
-│   ├── FiskalyTseClient       (guard fail-fast; S3-T10 thay bằng REST client)
+│   ├── FiskalyTseClient       (REST client thật: auth cache, retry, 409 → GET)
 │   └── TseReceipt/TseSignature/TseTransactionStatus/...
 ├── config/TseProperties       (fiskaly.* + mask/hasCredentials)
-├── service/TseStatusService
-├── controller/TseController   (GET /tse/status — MANAGER/ADMIN)
-└── dto/TseStatusResponse
+├── service/TseStatusService + TseSigningService + TseReconciliationService
+├── controller/TseController   (/tse/status, /tse/transactions, retry)
+├── entity/TseTransaction      (append-only, tx_id unique)
+└── dto/TseStatusResponse + TseTransactionResponse
 ```
 
 Thiết kế chi tiết (data model `tse_transaction`, retry, DSFinV-K):
@@ -183,11 +185,11 @@ Quy tắc bắt buộc:
 
 - [x] `S3-T10a` interface + config + no-op + `GET /tse/status` + tài liệu (2026-11-20)
 - [ ] `S3-T10b` đăng ký sandbox + TSS/client + ký thử bằng curl (chờ key)
-- [ ] `S3-T10c` `FiskalyTseClient` + WireMock tests
-- [ ] `S3-T10d` migration `tse_transaction` + service orchestration
-- [ ] `S3-T10e` QR trên receipt + sandbox E2E + retry cùng `tx_id`
-- [ ] `S3-T11` DSFinV-K export
-- [ ] `S3-T12` Test concurrency cấp số + retry TSE + mất mạng
+- [x] `S3-T10c` `FiskalyTseClient` + fake HTTP server tests (2026-11-29)
+- [x] `S3-T10d` migration `tse_transaction` + service orchestration (2026-11-29)
+- [🟨] `S3-T10e` QR payload + retry cùng `tx_id` xong; sandbox E2E chờ key
+- [🟨] `S3-T11` DSFinV-K ZIP DRAFT; chờ mẫu/version Steuerberater
+- [x] `S3-T12` Test concurrency cấp số + retry TSE (2026-11-29)
 - [ ] `S3-T13` Steuerberater review hoá đơn mẫu + file DATEV
 - [ ] `S3-T14` Gửi Mitteilung §146a Abs. 4 AO trước go-live
 

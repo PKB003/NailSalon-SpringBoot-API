@@ -515,6 +515,167 @@ Yêu cầu `ADMIN` hoặc `MANAGER`. Chỉ trả trạng thái vận hành, **kh
 
 ---
 
+### GET `/tse/transactions?status=PENDING&page=0&size=20`
+`ADMIN`/`MANAGER`. Danh sách giao dịch TSE để đối soát. `status` nhận
+`PENDING | SIGNED | FAILED | SKIPPED`; bỏ trống → tất cả, mới nhất trước.
+
+### POST `/tse/transactions/{txId}/retry`
+`ADMIN`/`MANAGER`. Retry đúng `tx_id` đã lưu (không tạo giao dịch mới). Dùng cho giao dịch
+`PENDING` sau khi mạng/fiskaly ổn định. Trả `data` là giao dịch sau retry.
+
+---
+
+## 9. Billing / POS / Reports (Sprint 3)
+
+> Tiền là số (EUR), không còn chuỗi format. Mọi endpoint dưới đây yêu cầu đăng nhập;
+> role ghi trong từng mục. PDF/CSV/ZIP trả **file nhị phân**, không bọc envelope.
+
+### POST `/invoices/checkout` (ADMIN, MANAGER, RECEPTIONIST)
+Tạo hoá đơn từ booking thực tế + ghi nhận payment (split được). Header
+`Idempotency-Key` tuỳ chọn: retry cùng key trả đúng hoá đơn cũ.
+
+```json
+// Request
+{
+  "bookingId": 42,
+  "discountAmount": 5.00,
+  "tipAmount": 10.00,
+  "tipDistribution": [ { "staffId": 3, "amount": 10.00 } ],
+  "payments": [
+    { "method": "CASH", "amount": 30.00 },
+    { "method": "CARD", "amount": 30.00 }
+  ],
+  "note": "Kulanz"
+}
+```
+
+```json
+// Response → data
+{
+  "id": "0b0a...-uuid",
+  "invoiceNumber": "RE-2026-000001",
+  "bookingId": 42,
+  "status": "ISSUED",                 // ISSUED | PARTIALLY_REFUNDED | REFUNDED | STORNO
+  "taxMode": "SMALL_BUSINESS",        // SMALL_BUSINESS (§19) | STANDARD_19
+  "taxRate": 0.00,
+  "serviceDate": "2026-11-29",
+  "issuedAt": "2026-11-29T18:30:00",
+  "netTotal": 55.00,
+  "vatTotal": 0.00,
+  "grossTotal": 55.00,
+  "tipTotal": 10.00,
+  "amountDue": 65.00,
+  "paidTotal": 60.00,
+  "refundedTotal": 0.00,
+  "lines": [ { "position": 1, "lineType": "SERVICE", "description": "Maniküre",
+               "quantity": 1, "netAmount": 55.00, "vatAmount": 0.00,
+               "grossAmount": 55.00, "taxRate": 0.00 } ],
+  "payments": [ { "id": "uuid", "method": "CASH", "amount": 30.00, "status": "COMPLETED" } ],
+  "tips": [ { "staffId": 3, "kind": "STAFF", "amount": 8.00 },
+            { "staffId": null, "kind": "HOUSE", "amount": 2.00 } ],
+  "tseStatus": "SKIPPED"
+}
+```
+
+Lỗi nghiệp vụ thường gặp:
+
+| errorCode | HTTP | Khi nào |
+|---|---|---|
+| `PAYMENT_SPLIT_MISMATCH` | 400 | tổng payment ≠ `amountDue` |
+| `TIP_DISTRIBUTION_MISMATCH` | 400 | tổng `tipDistribution` ≠ `tipAmount` |
+| `BOOKING_NOT_PAYABLE` | 409 | booking đã huỷ/hết hạn hoặc đã có hoá đơn |
+| `INVALID_AMOUNT` | 400 | số tiền ≤ 0 / sai định dạng |
+
+### GET `/invoices` (ADMIN, MANAGER, RECEPTIONIST)
+Query: `status`, `bookingId`, `from`, `to` (`YYYY-MM-DD`), `invoiceNumber`, `page`, `size`.
+Trả `PageResponse<Invoice>`.
+
+### GET `/invoices/{id}` · GET `/invoices/booking/{bookingId}`
+Chi tiết một hoá đơn / tất cả hoá đơn (kể cả Storno) của booking.
+
+### POST `/invoices/{id}/storno` (ADMIN, MANAGER)
+```json
+{ "reason": "Falsche Rechnung" }
+```
+Tạo hoá đơn âm mới tham chiếu hoá đơn gốc, hoàn toàn bộ payment còn lại; hoá đơn gốc
+chuyển `STORNO`. Không sửa/xoá chứng từ gốc (GoBD).
+
+### GET `/invoices/{id}/pdf` (ADMIN, MANAGER, RECEPTIONIST, USER)
+Trả `application/pdf` (`Content-Disposition: attachment`), đủ Pflichtangaben §14 UStG,
+ghi chú §19 nếu áp dụng, thông tin TSE + QR payload khi có.
+
+### GET `/payments` (ADMIN, MANAGER, RECEPTIONIST)
+Query: `invoiceId`, `cashSessionId`, `page`, `size`. Trả `PageResponse<Payment>`.
+
+### POST `/payments/{id}/refund` (ADMIN, MANAGER, RECEPTIONIST)
+```json
+{ "amount": 10.00, "reason": "Kulanz" }
+```
+Hoàn một phần/toàn bộ payment. Hoá đơn chuyển `PARTIALLY_REFUNDED` hoặc `REFUNDED`.
+
+### Tip — `/tips` (S3-06, D15)
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/tips/invoice/{invoiceId}` | ADMIN/MANAGER/RECEPTIONIST | phân bổ tip của hoá đơn |
+| GET | `/tips?from=&to=` | ADMIN/MANAGER | phân bổ tip theo kỳ |
+| POST | `/tips/payouts` | ADMIN/MANAGER | chi trả tip (`{staffId, amount, note}`) |
+| GET | `/tips/payouts?page=&size=` | ADMIN/MANAGER | lịch sử chi trả |
+
+Tip **không chịu VAT**, **không cộng loyalty**; chia 80% thợ / 20% house.
+
+### Ca quỹ / Kassenbuch — `/cash-sessions` (S3-07)
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| POST | `/cash-sessions/open` | ADMIN/MANAGER/RECEPTIONIST | mở ca (`openingFloat`, `note?`) |
+| GET | `/cash-sessions/current?branchId=` | ADMIN/MANAGER/RECEPTIONIST | ca đang mở |
+| GET | `/cash-sessions?status=&from=&to=&page=&size=` | ADMIN/MANAGER/RECEPTIONIST | danh sách ca |
+| GET | `/cash-sessions/{id}` | ADMIN/MANAGER/RECEPTIONIST | chi tiết + movements + Z-report |
+| GET | `/cash-sessions/{id}/movements` | ADMIN/MANAGER/RECEPTIONIST | bút toán quỹ |
+| POST | `/cash-sessions/{id}/movements` | ADMIN/MANAGER/RECEPTIONIST | nộp/rút tiền mặt |
+| POST | `/cash-sessions/{id}/close` | ADMIN/MANAGER | đóng ca + tạo Z-report |
+
+```json
+// POST /cash-sessions/{id}/close
+{ "countedCash": 125.50, "note": "Kassensturz" }
+```
+Response `data` có `status: "CLOSED"`, `zReportNumber`, `difference` và `zReport`
+(`reportNumber`, `invoiceCount`, `netTotal`, `vatTotal`, `grossTotal`, `cashTotal`, ...).
+
+### Cọc — `/deposits` (S3-03, D4)
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/deposits/policy` | ADMIN/MANAGER | chính sách cọc hiện tại |
+| PUT | `/deposits/policy` | ADMIN | `{enabled, percent}` |
+| POST | `/deposits` | ADMIN/MANAGER/RECEPTIONIST | ghi nhận cọc (`bookingId`, `amount?`, `method?`) |
+| GET | `/deposits?bookingId=&page=&size=` | ADMIN/MANAGER/RECEPTIONIST | danh sách |
+| GET | `/deposits/{id}` · `/deposits/booking/{bookingId}` | ADMIN/MANAGER/RECEPTIONIST | chi tiết |
+| POST | `/deposits/{id}/refund` | ADMIN/MANAGER | hoàn cọc (`reason` bắt buộc) |
+| POST | `/deposits/{id}/cancel` | ADMIN/MANAGER | huỷ ghi nhận cọc |
+
+MVP dùng `ManualPaymentGateway` (tiền mặt/chuyển khoản đã nhận); Stripe có thể thêm
+implementation mới mà không đổi service.
+
+### Báo cáo — `/reports` (S3-08/11)
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/reports/vat?year=&month=` | ADMIN/MANAGER | tổng net/VAT/gross + tách theo mức thuế |
+| GET | `/reports/commission?from=&to=` | ADMIN/MANAGER | doanh thu dịch vụ/hoa hồng/tip theo thợ |
+| GET | `/reports/z?date=` | ADMIN/MANAGER | các Z-report trong ngày |
+| GET | `/reports/datev?year=&month=` | ADMIN/MANAGER | CSV CP1252 (**DRAFT**) |
+| GET | `/reports/dsfinvk?year=&month=` | ADMIN/MANAGER | ZIP UTF-8 (**DRAFT**) |
+
+> `datev` và `dsfinvk` trả file; header `Content-Disposition` có tên file.
+> **Chưa dùng để nộp cơ quan thuế** cho tới khi Steuerberater xác nhận format/version.
+
+### Cấu hình thuế — `/tax-config` (S3-04, D16)
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/tax-config` | ADMIN/MANAGER | cấu hình hiệu lực |
+| GET | `/tax-config/history` | ADMIN/MANAGER | lịch sử |
+| PUT | `/tax-config` | ADMIN | `{"taxMode":"STANDARD_19"}` hoặc `SMALL_BUSINESS` |
+
+Đổi cấu hình chỉ ảnh hưởng hoá đơn mới; hoá đơn cũ giữ snapshot thuế.
+
 ## Endpoint cũ
 
 - `POST /auth/introspect|refresh|logout` — vẫn dùng được.
@@ -529,7 +690,7 @@ Yêu cầu `ADMIN` hoặc `MANAGER`. Chỉ trả trạng thái vận hành, **kh
 ## Chạy thử
 
 ```bash
-docker compose up --build     # Flyway V1+V2+V3 tự migrate; MySQL có healthcheck
+docker compose up --build     # Flyway V1+V2+V3+V4 tự migrate; MySQL có healthcheck
 # hoặc local: ./mvnw spring-boot:run (cần MySQL + biến JWT_SECRET_KEY)
 # login nhanh:
 curl -X POST http://localhost:8080/auth/login -H "Content-Type: application/json" \
@@ -570,6 +731,10 @@ curl -X POST http://localhost:8080/bookings -H "Content-Type: application/json" 
   - `Sprint2AdminApiTest` (3) — audit log + RBAC, paging/filter/sort.
 - **Sprint 3:**
   - `TseStatusTest` (6) — `GET /tse/status` RBAC, no-op khi tắt TSE, mask id, không lộ secret.
+  - `FiskalyTseClientTest` (4) — fake HTTP server: auth/cache, PATCH, retry 5xx, 409 → GET.
+  - `Sprint3BillingTest` (14) — checkout/split/idempotency, tip, refund, Storno, Z-report,
+    VAT/commission, DATEV, DSFinV-K, PDF, deposit, tax engine, cấp số 20 thread.
+  - `FlywayMigrationTest` — chạy V1→V4 trên DB trống (H2 MODE=MySQL).
 
 Chạy: `./mvnw verify` (H2 cho test thường; `BookingConcurrencyTest` cần Docker).
 Trên Windows + Docker Desktop, nếu Testcontainers không tìm thấy daemon, thêm vào

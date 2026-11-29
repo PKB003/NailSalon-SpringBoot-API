@@ -1,7 +1,7 @@
 # Thiết kế tích hợp TSE — fiskaly SIGN DE (S3)
 
-> **Trạng thái:** 🟨 Khung code + tài liệu hoàn tất ngày **2026-11-20**.
-> **Chưa đăng ký key fiskaly** → chưa gọi API thật, `FISKALY_ENABLED=false`.
+> **Trạng thái:** 🟨 Client + orchestration + migration hoàn tất ngày **2026-11-29**;
+> chưa đăng ký key fiskaly nên chưa ký thật, `FISKALY_ENABLED=false`.
 > **Liên quan:** D17 (Plan §5.8.3), S3-09, S3-T10 → S3-T14.
 >
 > Tài liệu này là nguồn sự thật cho việc triển khai cụ thể sau khi có credential.
@@ -11,15 +11,15 @@
 
 ## 0. TL;DR
 
-| Hạng mục | Hiện tại (2026-11-20) |
+| Hạng mục | Hiện tại (2026-11-29) |
 |---|---|
 | Provider | fiskaly SIGN DE (cloud TSE) — D17 |
 | Credential | ❌ chưa đăng ký (không có API key/TSS/client) |
-| Code | ✅ `TseClient` + `NoopTseClient` + `TseProperties` + `GET /tse/status` |
-| Ký giao dịch thật | ❌ `FiskalyTseClient` chỉ là fail-fast guard (S3-T10) |
-| Bảng `tse_transaction` | 📝 thiết kế xong, **chưa tạo migration** |
-| DSFinV-K | 📝 thiết kế xong, chưa export |
-| Ảnh hưởng checkout | Không. `enabled=false` → mọi luồng chạy bình thường, ký bị bỏ qua |
+| Code | ✅ `TseClient` + `NoopTseClient` + `FiskalyTseClient` (RestClient) + seed/config |
+| Ký giao dịch thật | 🟨 client + orchestration xong, test bằng HTTP server giả; chờ key để chạy sandbox |
+| Bảng `tse_transaction` | ✅ có trong `V4__sprint3_billing_tax_tse.sql` |
+| DSFinV-K | 🟨 ZIP DRAFT (`/reports/dsfinvk`), chờ version/mẫu Steuerberater |
+| Ảnh hưởng checkout | Không. `enabled=false` → mọi luồng chạy bình thường, ký bị bỏ qua (`SKIPPED`) |
 
 **Nguyên tắc bất biến:** TSE **không được chặn thu tiền**. Nếu fiskaly lỗi/timeout,
 payment + invoice vẫn commit; giao dịch TSE ở trạng thái `PENDING` và được retry
@@ -56,29 +56,36 @@ com.ttnails.booking_service.tse
 ├── client
 │   ├── TseClient              (interface: start/finish/status)
 │   ├── NoopTseClient          (@ConditionalOnProperty enabled=false)
-│   ├── FiskalyTseClient       (guard fail-fast; S3-T10 sẽ thay bằng REST client)
+│   ├── FiskalyTseClient       (REST client: auth cache, retry, 409 → GET, PATCH)
 │   ├── TseReceipt / TseVatAmount
 │   ├── TseSignature
 │   ├── TseReceiptType / TsePaymentType
 │   ├── TseTransactionStatus
+│   ├── TseClientException     (errorCode + retryable)
 │   └── TseProviderStatus
 ├── config
 │   └── TseProperties          (fiskaly.*, mask(), hasCredentials())
 ├── controller
-│   └── TseController          (GET /tse/status — MANAGER/ADMIN)
+│   └── TseController          (/tse/status, /tse/transactions, retry)
 ├── dto
-│   └── TseStatusResponse
+│   ├── TseStatusResponse
+│   └── TseTransactionResponse
+├── entity / repository
+│   └── TseTransaction         (append-only, tx_id unique)
 └── service
-    └── TseStatusService
+    ├── TseStatusService
+    ├── TseSigningService      (tạo row trước khi gọi mạng, PENDING/FAILED/SIGNED)
+    └── TseReconciliationService
 ```
 
 **Vì sao tách interface:** Plan §5.6.3 yêu cầu giữ `TseClient` để đổi sang hardware
 TSE/USB nếu tiệm mất mạng thường xuyên. Mọi logic checkout chỉ phụ thuộc interface,
 không phụ thuộc fiskaly.
 
-**Vì sao `FiskalyTseClient` fail-fast:** tránh production bật `FISKALY_ENABLED=true`
-nhưng thực tế không ký — sai luật mà không ai biết. Khi triển khai xong, thay
-constructor bằng `RestClient` + kiểm tra credential.
+**Fail-fast khi thiếu credential:** `FiskalyTseClient` ném lỗi ngay trong constructor nếu
+`FISKALY_ENABLED=true` mà thiếu API key/TSS/client — tránh production tưởng đã ký TSE.
+`TseSigningService` luôn ghi `tse_transaction` trước khi gọi mạng; lỗi mạng/5xx để
+`PENDING` và retry với cùng `tx_id`, không rollback payment/invoice.
 
 ---
 
@@ -130,9 +137,10 @@ Quy ước transaction:
 
 ---
 
-## 4. Data model — `tse_transaction` (draft)
+## 4. Data model — `tse_transaction`
 
-Chưa tạo migration ở bước này. Khi làm S3-T10, tạo `V4__sprint3_tse.sql`.
+Đã tạo trong `V4__sprint3_billing_tax_tse.sql` (cùng invoice/payment). Bảng append-only:
+không `DELETE`; chỉ cập nhật trạng thái/signature/retry.
 
 ```sql
 CREATE TABLE tse_transaction (
@@ -312,7 +320,9 @@ Quy tắc bảo mật:
 ## 9. API surface
 
 ### Đã có
-`GET /tse/status` — MANAGER/ADMIN.
+- `GET /tse/status` — MANAGER/ADMIN.
+- `GET /tse/transactions?status=PENDING&page=&size=` — MANAGER/ADMIN, phân trang.
+- `POST /tse/transactions/{txId}/retry` — MANAGER/ADMIN, retry đúng `tx_id` đã lưu.
 
 ```json
 {
@@ -331,9 +341,7 @@ Quy tắc bảo mật:
 }
 ```
 
-### Dự kiến (chưa làm, chỉ khi có nhu cầu vận hành)
-- `POST /tse/transactions/{txId}/retry` — ADMIN, bắt buộc `reason`, audit.
-- `GET /tse/transactions?status=PENDING&page=` — ADMIN/MANAGER, phân trang.
+### Dự kiến (chưa làm)
 - `GET /tse/reconciliation?date=` — tổng PENDING/FAILED/SIGNED trước Z-report.
 
 Không expose endpoint public nào liên quan TSE.
@@ -481,11 +489,11 @@ Không đưa credential vào GitHub Actions cho tới khi có staging environmen
 |---|---|---|
 | S3-T10a | Interface + config + no-op + `GET /tse/status` + tài liệu | ✅ 2026-11-20 |
 | S3-T10b | Đăng ký sandbox + TSS/client + curl thử | ⬜ chờ key |
-| S3-T10c | `FiskalyTseClient` (RestClient) + WireMock tests | ⬜ chờ T10b |
-| S3-T10d | Migration `tse_transaction` + service orchestration | ⬜ chờ T10c |
-| S3-T10e | QR trên receipt + sandbox E2E + retry cùng `tx_id` | ⬜ chờ T10d |
-| S3-T11 | DSFinV-K export | ⬜ chờ T10e + mẫu Steuerberater |
-| S3-T12 | Test concurrency cấp số + retry TSE + mất mạng | ⬜ một phần (TSE no-op đã có) |
+| S3-T10c | `FiskalyTseClient` (RestClient) + fake HTTP server tests | ✅ 2026-11-29 (chờ sandbox để xác nhận payload) |
+| S3-T10d | Migration `tse_transaction` + service orchestration | ✅ 2026-11-29 |
+| S3-T10e | QR trên receipt + sandbox E2E + retry cùng `tx_id` | 🟨 QR payload + retry xong; E2E chờ key |
+| S3-T11 | DSFinV-K export | 🟨 ZIP DRAFT; chờ mẫu/version Steuerberater |
+| S3-T12 | Test concurrency cấp số + retry TSE + mất mạng | ✅ 2026-11-29 |
 | S3-T13 | Steuerberater review hoá đơn + DATEV | ⬜ |
 | S3-T14 | Mitteilung §146a Abs. 4 AO | ⬜ trước go-live |
 

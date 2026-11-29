@@ -30,6 +30,15 @@ public enum ErrorCode {
     INVALID_OTP("Der Code ist ungültig", HttpStatus.BAD_REQUEST),
     OTP_EXPIRED("Der Code ist abgelaufen. Bitte fordern Sie einen neuen an.", HttpStatus.BAD_REQUEST),
 
+    // 400 — Sprint 3 billing
+    PAYMENT_SPLIT_MISMATCH("Summe der Zahlungen entspricht nicht dem Rechnungsbetrag", HttpStatus.BAD_REQUEST),
+    TIP_DISTRIBUTION_MISMATCH("Summe der Trinkgeldverteilung entspricht nicht dem Trinkgeld", HttpStatus.BAD_REQUEST),
+    INVALID_PAYMENT_METHOD("Ungültige Zahlungsart", HttpStatus.BAD_REQUEST),
+    INVALID_TAX_CONFIG("Ungültige Steuerkonfiguration", HttpStatus.BAD_REQUEST),
+    DEPOSIT_DISABLED("Anzahlungen sind derzeit nicht aktiviert", HttpStatus.BAD_REQUEST),
+    REFUND_EXCEEDS_PAYMENT("Erstattungsbetrag übersteigt den Zahlungsbetrag", HttpStatus.BAD_REQUEST),
+    INVALID_AMOUNT("Betrag muss größer als 0 sein", HttpStatus.BAD_REQUEST),
+
     // 401 / 403
     FAILED_AUTHENTICATED("Wrong log-in infos", HttpStatus.UNAUTHORIZED),
     AUTHENTICATION_REQUIRED("Authentication required", HttpStatus.UNAUTHORIZED),
@@ -66,6 +75,13 @@ public enum ErrorCode {
     OTP_TOO_MANY_ATTEMPTS("Zu viele Versuche. Bitte fordern Sie einen neuen Code an.", HttpStatus.CONFLICT),
     CHECK_IN_TOO_EARLY("Check-in ist erst kurz vor dem Termin möglich", HttpStatus.CONFLICT),
     NO_SHOW_TOO_EARLY("Nicht-Erscheinen kann erst nach dem Terminbeginn markiert werden", HttpStatus.CONFLICT),
+    INVOICE_ALREADY_EXISTS("Für diesen Termin wurde bereits eine Rechnung erstellt", HttpStatus.CONFLICT),
+    INVOICE_NOT_REFUNDABLE("Für diese Rechnung ist keine Erstattung möglich", HttpStatus.CONFLICT),
+    INVOICE_NOT_STORNABLE("Diese Rechnung kann nicht storniert werden", HttpStatus.CONFLICT),
+    BOOKING_NOT_PAYABLE("Dieser Termin kann nicht abgerechnet werden", HttpStatus.CONFLICT),
+    CASH_SESSION_ALREADY_OPEN("Es ist bereits eine Kassensitzung geöffnet", HttpStatus.CONFLICT),
+    CASH_SESSION_NOT_OPEN("Es ist keine Kassensitzung geöffnet", HttpStatus.CONFLICT),
+    DEPOSIT_NOT_REFUNDABLE("Diese Anzahlung kann nicht erstattet werden", HttpStatus.CONFLICT),
 
     // 429
     TOO_MANY_REQUESTS("Zu viele Anfragen. Bitte versuchen Sie es später erneut.", HttpStatus.TOO_MANY_REQUESTS),

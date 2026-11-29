@@ -81,6 +81,30 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void sprint3MigrationCreatesBillingTaxTseSchema() {
+        for (String table : new String[]{"tax_config", "deposit_policy", "invoice_sequence", "invoice",
+                "invoice_line", "payment", "refund", "tip_allocation", "tip_payout", "cash_session",
+                "cash_movement", "z_report", "deposit", "tse_transaction"}) {
+            assertThat(tableCount(table))
+                    .as("bảng %s phải tồn tại sau V4__sprint3_billing_tax_tse.sql", table)
+                    .isEqualTo(1);
+        }
+
+        for (String column : new String[]{"tax_rate", "tax_code", "revenue_account", "cost_center"}) {
+            assertThat(columnCount("services", column))
+                    .as("services.%s phải tồn tại sau V4", column)
+                    .isEqualTo(1);
+        }
+
+        for (String column : new String[]{"invoice_number", "tax_mode", "net_total", "vat_total",
+                "gross_total", "amount_due", "tse_tx_id"}) {
+            assertThat(columnCount("invoice", column))
+                    .as("invoice.%s phải tồn tại sau V4", column)
+                    .isEqualTo(1);
+        }
+    }
+
+    @Test
     void sprint1MigrationSeedsDefaultBranch() {
         Integer count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM branch WHERE active = TRUE", Integer.class);

@@ -29,6 +29,7 @@ tags:
   - name: Availability
   - name: Staff
   - name: Admin
+  - name: Billing
   - name: Legacy
 
 paths:
@@ -1514,6 +1515,621 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/DashboardStats' }
 
+  /invoices/checkout:
+    post:
+      tags: [Billing]
+      summary: Checkout booking → hoá đơn + payment split (idempotent)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckoutRequest' }
+      responses:
+        '200':
+          description: Hoá đơn đã tạo (envelope code = 201)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Invoice' }
+
+  /invoices:
+    get:
+      tags: [Billing]
+      summary: Danh sách hoá đơn (phân trang)
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: bookingId
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - name: invoiceNumber
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          content:
+                            type: array
+                            items: { $ref: '#/components/schemas/Invoice' }
+                          page: { type: integer }
+                          size: { type: integer }
+                          totalElements: { type: integer }
+                          totalPages: { type: integer }
+
+  /invoices/{id}:
+    parameters:
+      - $ref: '#/components/parameters/InvoiceId'
+    get:
+      tags: [Billing]
+      summary: Chi tiết hoá đơn
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Invoice' }
+
+  /invoices/booking/{bookingId}:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    get:
+      tags: [Billing]
+      summary: Hoá đơn của một booking
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Invoice' }
+
+  /invoices/{id}/storno:
+    parameters:
+      - $ref: '#/components/parameters/InvoiceId'
+    post:
+      tags: [Billing]
+      summary: Storno — tạo chứng từ âm + hoàn payment (ADMIN/MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Stornorechnung
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Invoice' }
+
+  /invoices/{id}/pdf:
+    parameters:
+      - $ref: '#/components/parameters/InvoiceId'
+    get:
+      tags: [Billing]
+      summary: PDF hoá đơn §14 UStG
+      responses:
+        '200':
+          description: application/pdf
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+
+  /payments:
+    get:
+      tags: [Billing]
+      summary: Danh sách payment (phân trang)
+      parameters:
+        - name: invoiceId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: cashSessionId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /payments/{id}/refund:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Billing]
+      summary: Hoàn tiền một payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, reason]
+              properties:
+                amount: { type: number }
+                reason: { type: string }
+      responses:
+        '200':
+          description: Erstattung gebucht
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Invoice' }
+
+  /tips:
+    get:
+      tags: [Billing]
+      summary: Phân bổ tip theo kỳ
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+
+  /tips/invoice/{invoiceId}:
+    parameters:
+      - $ref: '#/components/parameters/InvoiceId'
+    get:
+      tags: [Billing]
+      summary: Phân bổ tip của hoá đơn
+      responses:
+        '200':
+          description: OK
+
+  /tips/payouts:
+    get:
+      tags: [Billing]
+      summary: Lịch sử chi trả tip
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Billing]
+      summary: Chi trả tip cho thợ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [staffId, amount]
+              properties:
+                staffId: { type: integer, format: int64 }
+                amount: { type: number }
+                note: { type: string }
+      responses:
+        '200':
+          description: Trinkgeld ausgezahlt
+
+  /cash-sessions:
+    get:
+      tags: [Billing]
+      summary: Danh sách ca quỹ
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+
+  /cash-sessions/open:
+    post:
+      tags: [Billing]
+      summary: Mở ca quỹ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                branchId: { type: integer, format: int64 }
+                openingFloat: { type: number }
+                note: { type: string }
+      responses:
+        '200':
+          description: Kasse geöffnet (envelope code = 201)
+
+  /cash-sessions/current:
+    get:
+      tags: [Billing]
+      summary: Ca quỹ đang mở
+      parameters:
+        - name: branchId
+          in: query
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: OK
+
+  /cash-sessions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CashSessionId'
+    get:
+      tags: [Billing]
+      summary: Chi tiết ca quỹ (kèm movements + Z-report)
+      responses:
+        '200':
+          description: OK
+
+  /cash-sessions/{id}/movements:
+    parameters:
+      - $ref: '#/components/parameters/CashSessionId'
+    get:
+      tags: [Billing]
+      summary: Bút toán quỹ của ca
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Billing]
+      summary: Nộp/rút tiền mặt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, amount]
+              properties:
+                type: { type: string, enum: [DEPOSIT, WITHDRAWAL] }
+                amount: { type: number }
+                description: { type: string }
+      responses:
+        '200':
+          description: Buchung erfasst
+
+  /cash-sessions/{id}/close:
+    parameters:
+      - $ref: '#/components/parameters/CashSessionId'
+    post:
+      tags: [Billing]
+      summary: Đóng ca + tạo Z-report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [countedCash]
+              properties:
+                countedCash: { type: number }
+                note: { type: string }
+      responses:
+        '200':
+          description: Kasse geschlossen
+
+  /deposits:
+    get:
+      tags: [Billing]
+      summary: Danh sách cọc
+      parameters:
+        - name: bookingId
+          in: query
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Billing]
+      summary: Ghi nhận cọc booking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bookingId]
+              properties:
+                bookingId: { type: integer, format: int64 }
+                amount: { type: number }
+                method: { type: string, enum: [CASH, CARD, BANK_TRANSFER] }
+                reference: { type: string }
+                note: { type: string }
+      responses:
+        '200':
+          description: Anzahlung erfasst (envelope code = 201)
+
+  /deposits/policy:
+    get:
+      tags: [Billing]
+      summary: Chính sách cọc
+      responses:
+        '200':
+          description: OK
+    put:
+      tags: [Billing]
+      summary: Cập nhật chính sách cọc (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                percent: { type: number }
+      responses:
+        '200':
+          description: OK
+
+  /deposits/{id}:
+    parameters:
+      - $ref: '#/components/parameters/DepositId'
+    get:
+      tags: [Billing]
+      summary: Chi tiết cọc
+      responses:
+        '200':
+          description: OK
+
+  /deposits/booking/{bookingId}:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    get:
+      tags: [Billing]
+      summary: Cọc của booking
+      responses:
+        '200':
+          description: OK
+
+  /deposits/{id}/refund:
+    parameters:
+      - $ref: '#/components/parameters/DepositId'
+    post:
+      tags: [Billing]
+      summary: Hoàn cọc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Anzahlung erstattet
+
+  /deposits/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/DepositId'
+    post:
+      tags: [Billing]
+      summary: Huỷ ghi nhận cọc
+      responses:
+        '200':
+          description: Anzahlung storniert
+
+  /reports/vat:
+    get:
+      tags: [Billing]
+      summary: Báo cáo VAT tháng
+      parameters:
+        - name: year
+          in: query
+          schema: { type: integer }
+        - name: month
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 12 }
+      responses:
+        '200':
+          description: OK
+
+  /reports/commission:
+    get:
+      tags: [Billing]
+      summary: Báo cáo hoa hồng/tip theo thợ
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+
+  /reports/z:
+    get:
+      tags: [Billing]
+      summary: Z-report theo ngày
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: OK
+
+  /reports/datev:
+    get:
+      tags: [Billing]
+      summary: DATEV CSV (DRAFT, CP1252)
+      parameters:
+        - name: year
+          in: query
+          schema: { type: integer }
+        - name: month
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: text/csv windows-1252
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+
+  /reports/dsfinvk:
+    get:
+      tags: [Billing]
+      summary: DSFinV-K ZIP (DRAFT)
+      parameters:
+        - name: year
+          in: query
+          schema: { type: integer }
+        - name: month
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: application/zip
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+
+  /tax-config:
+    get:
+      tags: [Billing]
+      summary: Cấu hình thuế hiệu lực
+      responses:
+        '200':
+          description: OK
+    put:
+      tags: [Billing]
+      summary: Đổi chế độ thuế (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taxMode]
+              properties:
+                taxMode: { type: string, enum: [SMALL_BUSINESS, STANDARD_19] }
+                taxRate: { type: number }
+                taxCode: { type: string }
+                revenueAccount: { type: string }
+      responses:
+        '200':
+          description: OK
+
+  /tax-config/history:
+    get:
+      tags: [Billing]
+      summary: Lịch sử cấu hình thuế
+      responses:
+        '200':
+          description: OK
+
+  /tse/status:
+    get:
+      tags: [Billing]
+      summary: Trạng thái TSE/fiskaly (không lộ secret)
+      responses:
+        '200':
+          description: OK
+
+  /tse/transactions:
+    get:
+      tags: [Billing]
+      summary: Giao dịch TSE (lọc PENDING để retry)
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING, SIGNED, FAILED, SKIPPED] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+
+  /tse/transactions/{txId}/retry:
+    parameters:
+      - name: txId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Billing]
+      summary: Retry giao dịch TSE đúng tx_id
+      responses:
+        '200':
+          description: TSE-Transaktion erneut gesendet
+
   /booking:
     get:
       tags: [Legacy]
@@ -1616,6 +2232,21 @@ components:
       in: path
       required: true
       schema: { type: integer, format: int64 }
+    InvoiceId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CashSessionId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DepositId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   responses:
     BadRequest:
@@ -2196,3 +2827,91 @@ components:
         service: { type: string }
         preferredDateAndTime: { type: string, format: date-time }
         note: { type: string }
+
+    CheckoutRequest:
+      type: object
+      required: [bookingId, payments]
+      properties:
+        bookingId: { type: integer, format: int64 }
+        discountAmount: { type: number, description: 'Giảm giá, phân bổ vào từng dòng' }
+        tipAmount: { type: number, description: 'Tip, không chịu VAT (D15)' }
+        tipDistribution:
+          type: array
+          items:
+            type: object
+            required: [staffId, amount]
+            properties:
+              staffId: { type: integer, format: int64 }
+              amount: { type: number }
+        payments:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [method, amount]
+            properties:
+              method: { type: string, enum: [CASH, CARD, BANK_TRANSFER] }
+              amount: { type: number }
+              reference: { type: string }
+        note: { type: string }
+
+    Invoice:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        invoiceNumber: { type: string, example: RE-2026-000001 }
+        bookingId: { type: integer, format: int64 }
+        branchId: { type: integer, format: int64 }
+        status: { type: string, enum: [ISSUED, PARTIALLY_REFUNDED, REFUNDED, STORNO] }
+        taxMode: { type: string, enum: [SMALL_BUSINESS, STANDARD_19] }
+        taxRate: { type: number }
+        serviceDate: { type: string, format: date }
+        issuedAt: { type: string, format: date-time }
+        netTotal: { type: number }
+        vatTotal: { type: number }
+        grossTotal: { type: number }
+        discountTotal: { type: number }
+        tipTotal: { type: number }
+        amountDue: { type: number }
+        paidTotal: { type: number }
+        refundedTotal: { type: number }
+        stornoOfInvoiceId: { type: string, format: uuid }
+        stornoReason: { type: string }
+        tseTxId: { type: string, format: uuid }
+        tseStatus: { type: string }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/InvoiceLine' }
+        payments:
+          type: array
+          items: { $ref: '#/components/schemas/Payment' }
+
+    InvoiceLine:
+      type: object
+      properties:
+        position: { type: integer }
+        lineType: { type: string, enum: [SERVICE, TIP, DISCOUNT] }
+        description: { type: string }
+        quantity: { type: integer }
+        taxRate: { type: number }
+        taxCode: { type: string }
+        netAmount: { type: number }
+        vatAmount: { type: number }
+        grossAmount: { type: number }
+        discountShare: { type: number }
+        staffId: { type: integer, format: int64 }
+        staffName: { type: string }
+        commissionRate: { type: number }
+        commissionAmount: { type: number }
+
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        invoiceId: { type: string, format: uuid }
+        method: { type: string, enum: [CASH, CARD, BANK_TRANSFER] }
+        amount: { type: number }
+        status: { type: string, enum: [COMPLETED, PARTIALLY_REFUNDED, REFUNDED] }
+        reference: { type: string }
+        paidAt: { type: string, format: date-time }
+        cashSessionId: { type: string, format: uuid }

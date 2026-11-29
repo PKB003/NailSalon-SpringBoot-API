@@ -1,100 +1,139 @@
-# Sprint 3 — POS, Payment, Invoice & Tax (đang làm)
+# Sprint 3 — POS, Payment, Invoice & Tax
 
-> Bắt đầu **2026-11-20**. Nhánh làm việc: `master` (commit theo từng task).
+> Bắt đầu **2026-11-20**, backend hoàn thiện **2026-11-29**. Nhánh `master`.
 > Mục tiêu theo Plan.md §6: POS + payment/split, hoá đơn §14 UStG, tax engine, tip,
-> Z-report, DATEV, **TSE/fiskaly**, DSFinV-K.
+> Z-report/Kassenbuch, DATEV/VAT, **TSE/fiskaly**, DSFinV-K.
 
 ## Trạng thái tổng quan
 
 | Task | Nội dung | Trạng thái |
 |---|---|---|
-| S3-01 | Entity payment/split/refund/invoice/tax/tip + migration | ⬜ chưa bắt đầu |
-| S3-02 | API checkout (dịch vụ thực tế, add-on, discount, tip, split) | ⬜ chưa bắt đầu |
-| S3-03 | Deposit config + `PaymentGateway` cho Stripe | ⬜ chưa bắt đầu |
-| S3-04 | Tax engine §19 / VAT 19% + snapshot | ⬜ chưa bắt đầu |
-| S3-05 | Invoice numbering (row lock) + PDF §14 + Storno | ⬜ chưa bắt đầu |
-| S3-06 | Tip 80/20 + payout + commission | ⬜ chưa bắt đầu |
-| S3-07 | Z-report + Kassenbuch + đối soát quỹ | ⬜ chưa bắt đầu |
-| S3-08 | DATEV/CSV + báo cáo VAT tháng | ⬜ chưa bắt đầu |
-| S3-09 | Tích hợp fiskaly SIGN DE | 🟨 khung + tài liệu xong, chờ key (T10a ✅) |
-| S3-10 | POS UI + in receipt QR | ⬜ frontend ngoài repo |
-| S3-11 | DSFinV-K export + thông báo Finanzamt | 📝 thiết kế xong |
-| S3-12 | Test idempotency/split/refund/concurrency/TSE timeout | 🟨 TSE no-op đã có test |
+| S3-01 | Entity payment/split/refund/invoice/tax/tip + migration V4 | ✅ xong |
+| S3-02 | API checkout (dịch vụ thực tế, add-on, discount, tip, split) | ✅ xong |
+| S3-03 | Deposit config + `PaymentGateway` (manual; Stripe sau) | ✅ xong (manual) |
+| S3-04 | Tax engine §19 / VAT 19% + snapshot | ✅ xong |
+| S3-05 | Invoice numbering (row lock) + PDF §14 + Storno | ✅ xong |
+| S3-06 | Tip 80/20 + payout + commission | ✅ xong |
+| S3-07 | Z-report + Kassenbuch + đối soát quỹ | ✅ xong |
+| S3-08 | DATEV/CSV + báo cáo VAT tháng | ✅ xong (DATEV **DRAFT**) |
+| S3-09 | Tích hợp fiskaly SIGN DE | 🟨 client thật + test fake server xong, **chờ key** |
+| S3-10 | POS UI + in receipt QR | ⬜ frontend ngoài repo backend |
+| S3-11 | DSFinV-K export + thông báo Finanzamt | 🟨 ZIP DRAFT xong, chờ mẫu Steuerberater |
+| S3-12 | Test idempotency/split/refund/concurrency/TSE | ✅ 143 test pass toàn bộ |
 
-## Đợt 1 (2026-11-20) — TSE/fiskaly groundwork, chưa có key
+## Đã làm
 
-Yêu cầu: *code phần fiskaly trước, tài liệu hoá, triển khai cụ thể sau, chưa đăng ký key.*
+### Schema — `V4__sprint3_billing_tax_tse.sql`
 
-### Đã làm
-- `tse` module:
-  - `TseClient` (start/finish/status) + `TseReceipt`, `TseSignature`,
-    `TseTransactionStatus`, `TseProviderStatus`, `TseReceiptType`, `TsePaymentType`.
-  - `NoopTseClient` — mặc định khi `fiskaly.enabled=false`; trả `SKIPPED`, không gọi mạng.
-  - `FiskalyTseClient` — guard fail-fast, chưa implement REST (S3-T10).
-  - `TseProperties` — bind `fiskaly.*`, `hasCredentials()`, `mask()`.
-  - `GET /tse/status` (MANAGER/ADMIN) — không lộ secret.
-- Cấu hình: `application.properties`, `.env.example` thêm environment/timeout/retry.
-- Tài liệu:
-  - [`docs/tse/tse-design.md`](../tse/tse-design.md) — thiết kế đầy đủ.
-  - [`docs/tse/fiskaly-setup.md`](../tse/fiskaly-setup.md) — cập nhật trạng thái + runbook.
-  - [`API-ENDPOINTS.md`](../../API-ENDPOINTS.md) — endpoint `/tse/status`.
-- Test: `TseStatusTest` (6) — RBAC, status mặc định, no-op không ném lỗi, mask.
+Bảng mới: `tax_config`, `deposit_policy`, `invoice_sequence`, `invoice`, `invoice_line`,
+`payment`, `refund`, `tip_allocation`, `tip_payout`, `cash_session`, `cash_movement`,
+`z_report`, `deposit`, `tse_transaction`.
+Cột mới trên `services`: `tax_rate`, `tax_code`, `revenue_account`, `cost_center`.
 
-### Chưa làm (có lý do)
-- Không gọi API fiskaly: **chưa có key**.
-- Không tạo bảng `tse_transaction`: chờ chốt payload/version API + invoice/payment (S3-01/05),
-  tránh migration phải sửa.
-- Không bật `FISKALY_ENABLED=true`: `FiskalyTseClient` fail-fast.
+Chi tiết migrate/rollback: [`docs/db/rollback-V4.md`](../db/rollback-V4.md).
 
-## Thứ tự triển khai tiếp theo
+### Billing core
 
-1. **S3-01/S3-04/S3-05** — payment/invoice/tax engine + invoice numbering. TSE cần
-   `invoice_id`, amounts theo VAT rate và payment split ổn định.
-2. **Đăng ký fiskaly sandbox** (S0-10) → lưu secret → chốt version API → fixture.
-3. **S3-T10c/d/e** — client REST + migration `tse_transaction` + orchestration + QR.
-4. **S3-02/S3-06/S3-07** — checkout API, tip, Z-report.
-5. **S3-08** — DATEV/VAT report; **S3-11** — DSFinV-K.
-6. **S3-12** — test concurrency/retry/mất mạng; **S3-T13/T14** — sign-off + thông báo.
+- `billing/service/InvoiceService` — checkout idempotent, split payment, refund, Storno.
+  - Mọi checkout có payment tự mở ca quỹ (`CashSessionService.attachSession`).
+  - Tổng payment phải khớp `amountDue` (tip + gross), nếu lệch → `PAYMENT_SPLIT_MISMATCH`.
+  - Storno tạo hoá đơn âm mới (`STORNO`, `stornoOfInvoiceId`) và hoàn phần payment còn lại.
+- `billing/service/TaxService` — một mức thuế hiệu lực cho mỗi hoá đơn, snapshot vào invoice/line.
+  §19 = 0%, `STANDARD_19` = 19%; đổi qua `PUT /tax-config` không cần deploy.
+- `billing/service/InvoiceNumberService` — `RE-YYYY-NNNNNN` bằng row lock
+  (`SELECT ... FOR UPDATE`), test 20 thread không trùng/không trống.
+- `billing/service/TipService` — tip không VAT, không loyalty, chia 80% thợ / 20% house (D15);
+  payout theo kỳ.
+- `billing/service/CashSessionService` — mở/đóng ca, bút toán quỹ, Z-report bất biến.
+- `billing/service/ReportService` — VAT tháng, commission theo thợ, dữ liệu cho exporter.
+- `billing/export/DatevExporter` — CSV CP1252 cho DATEV (**DRAFT**, chờ xác nhận).
+- `billing/export/DsfinvkExporter` — ZIP UTF-8 gồm transactions/lines/tse/master (**DRAFT**).
+- `billing/pdf/PdfInvoiceRenderer` — PDF 1.4 không thư viện ngoài, Helvetica/WinAnsi,
+  đủ Pflichtangaben §14 UStG, ghi chú §19, QR payload TSE.
+- `billing/gateway` — `PaymentGateway` + `ManualPaymentGateway` (MVP thu cọc thủ công).
 
-## Cấu hình TSE hiện tại
+### TSE/fiskaly
+
+- `tse/client/FiskalyTseClient` — REST client thật:
+  - access token cache + refresh khi 401;
+  - retry timeout/5xx/429 với backoff, luôn dùng **cùng `tx_id`**;
+  - 409 → `GET /tx/{tx_id}` thay vì tạo mới;
+  - dùng `JdkClientHttpRequestFactory` (hỗ trợ PATCH).
+- `tse/service/TseSigningService` — tạo row `tse_transaction` trước khi gọi mạng;
+  lỗi retryable → `PENDING`, lỗi payload → `FAILED`; tip bucket VAT 0% để receipt khớp payment.
+- `tse/service/TseReconciliationService` — retry giao dịch `PENDING`.
+- API: `GET /tse/status`, `GET /tse/transactions?status=PENDING`,
+  `POST /tse/transactions/{txId}/retry`.
+- `FiskalyTseClientTest` (4) chạy với `com.sun.net.httpserver.HttpServer`, không cần key:
+  auth + cache, PUT/PATCH đúng path, parse signature/QR, retry 5xx, 409 → GET, auth fail không retry.
+
+### API mới
+
+| Nhóm | Endpoint |
+|---|---|
+| Hoá đơn | `POST /invoices/checkout`, `GET /invoices`, `GET /invoices/{id}`, `GET /invoices/booking/{bookingId}`, `POST /invoices/{id}/storno`, `GET /invoices/{id}/pdf` |
+| Thanh toán | `GET /payments`, `POST /payments/{id}/refund` |
+| Tip | `GET /tips`, `GET /tips/invoice/{invoiceId}`, `POST /tips/payouts`, `GET /tips/payouts` |
+| Ca quỹ | `POST /cash-sessions/open`, `GET /cash-sessions/current`, `GET /cash-sessions`, `GET /cash-sessions/{id}`, `GET /cash-sessions/{id}/movements`, `POST /cash-sessions/{id}/movements`, `POST /cash-sessions/{id}/close` |
+| Cọc | `GET/PUT /deposits/policy`, `POST /deposits`, `GET /deposits`, `GET /deposits/{id}`, `GET /deposits/booking/{bookingId}`, `POST /deposits/{id}/refund`, `POST /deposits/{id}/cancel` |
+| Báo cáo | `GET /reports/vat`, `GET /reports/commission`, `GET /reports/z`, `GET /reports/datev`, `GET /reports/dsfinvk` |
+| Thuế | `GET /tax-config`, `GET /tax-config/history`, `PUT /tax-config` |
+| TSE | `GET /tse/status`, `GET /tse/transactions`, `POST /tse/transactions/{txId}/retry` |
+
+Chi tiết request/response: [`API-ENDPOINTS.md`](../../API-ENDPOINTS.md).
+
+## Cấu hình
 
 ```properties
-fiskaly.enabled=false          # KHÔNG bật trước S3-T10
-fiskaly.environment=SANDBOX
-fiskaly.base-url=https://kassensichv.io/api/v2
-fiskaly.api-key=
-fiskaly.api-secret=
-fiskaly.tss-id=
-fiskaly.client-id=
-fiskaly.timeout-ms=3000
-fiskaly.retry.max-attempts=3
-fiskaly.retry.initial-backoff-ms=500
+# Hoá đơn / người bán
+app.billing.seller-name=TT Nails
+app.billing.seller-address=Musterstraße 1, 10115 Berlin
+app.billing.seller-tax-number=
+app.billing.seller-vat-id=
+app.billing.invoice-prefix=RE
+app.billing.small-business-note=Keine Umsatzsteuer gemäß §19 UStG
+
+# Thuế mặc định (DB tax_config là nguồn sự thật sau khi seed)
+app.billing.tax-mode=SMALL_BUSINESS
+app.billing.tax-rate=0.00
+
+# Tip (D15) + cọc (D4)
+app.billing.tip-staff-share=0.80
+app.billing.deposit-enabled=false
+app.billing.deposit-percent=20.00
+
+# DATEV (DRAFT)
+app.billing.datev-*
 ```
 
-Kiểm tra nhanh:
+TSE giữ nguyên `FISKALY_ENABLED=false` cho tới khi có sandbox key.
 
-```bash
-# login admin rồi gọi status
-curl -H "Authorization: Bearer <token>" http://localhost:8080/tse/status
-# → implementation=NOOP, enabled=false, credentialsPresent=false
-```
+## Test
 
-## Definition of Done Sprint 3 (rút gọn)
+- `Sprint3BillingTest` (14) — checkout + split, idempotency, tip mismatch, tip 80/20,
+  refund, Storno, Z-report, VAT/commission, DATEV, DSFinV-K, PDF, deposit, tax engine,
+  chuyển §19 ↔ 19%, cấp số hoá đơn 20 thread.
+- `FiskalyTseClientTest` (4) — fake HTTP server.
+- `TseStatusTest` (6), `FlywayMigrationTest` (4, có assert V4).
+- Toàn bộ: `./mvnw verify` → **143 test pass**, BUILD SUCCESS.
 
-- [ ] 100% payment có invoice; tổng invoice = tổng payment.
-- [ ] Số hoá đơn tuần tự, test 20 thread không trùng/không trống.
-- [ ] §19 và VAT 19% đều đúng; tip không vào VAT base.
-- [ ] Z-report khớp tiền mặt; DATEV mở được bằng Excel/DATEV.
-- [ ] TSE sandbox: signature + QR, retry cùng `tx_id` không nhân đôi.
-- [ ] `TSE_PENDING/FAILED` được xử lý trước Z-report.
-- [ ] DSFinV-K validate bằng tool Steuerberater.
-- [ ] Không có secret trong repo/log/response.
+## Definition of Done
 
-## Blocker
+- [x] 100% payment gắn invoice; tổng payment = `amountDue`.
+- [x] Số hoá đơn tuần tự, 20 thread không trùng/không trống.
+- [x] §19 và VAT 19% đúng; tip không vào VAT base.
+- [x] Z-report khớp tiền mặt; DATEV xuất được (DRAFT).
+- [x] `TSE_PENDING/FAILED` được lưu và retry thủ công.
+- [x] Không có secret trong repo/log/response.
+- [ ] TSE sandbox: signature + QR thật (chờ key fiskaly).
+- [ ] DSFinV-K validate bằng tool Steuerberater (chờ mẫu/version).
+- [ ] POS UI + in receipt QR (frontend repo khác).
+
+## Blocker còn lại
 
 | Blocker | Ảnh hưởng | Cần ai |
 |---|---|---|
-| Chưa có fiskaly sandbox key | Không thể ký thử/chốt payload | PO/DevOps |
+| Chưa có fiskaly sandbox key | Không ký thật/chốt payload `standard_v1` | PO/DevOps |
 | Chưa có xác nhận Steuerberater về TSE/Belegausgabe | Có thể đổi phạm vi receipt | PO |
-| Chưa có mẫu DATEV + DSFinV-K version | Chưa làm S3-08/S3-11 | Steuerberater |
-| Invoice/payment chưa có | TSE chưa có nguồn dữ liệu để ký | Backend (S3-01→05) |
+| Chưa có mẫu DATEV + version DSFinV-K | DATEV/DSFinV-K chỉ là DRAFT | Steuerberater |
+| POS UI ngoài repo backend | Chưa có màn hình checkout/in QR | Frontend |

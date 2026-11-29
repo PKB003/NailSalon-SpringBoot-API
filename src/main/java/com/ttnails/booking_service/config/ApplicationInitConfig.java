@@ -2,6 +2,12 @@ package com.ttnails.booking_service.config;
 
 import com.ttnails.booking_service.common.enums.Role;
 import com.ttnails.booking_service.common.enums.SkillLevel;
+import com.ttnails.booking_service.billing.config.BillingProperties;
+import com.ttnails.booking_service.billing.entity.DepositPolicy;
+import com.ttnails.booking_service.billing.entity.TaxConfig;
+import com.ttnails.booking_service.billing.model.TaxMode;
+import com.ttnails.booking_service.billing.repository.DepositPolicyRepository;
+import com.ttnails.booking_service.billing.repository.TaxConfigRepository;
 import com.ttnails.booking_service.services.entity.Service;
 import com.ttnails.booking_service.services.repository.ServiceRepository;
 import com.ttnails.booking_service.staff.entity.Branch;
@@ -49,6 +55,7 @@ public class ApplicationInitConfig {
     static final LocalTime CLOSE_TIME = LocalTime.of(18, 0);
 
     PasswordEncoder passwordEncoder;
+    BillingProperties billingProperties;
 
     /** Mật khẩu admin đọc từ biến môi trường — KHÔNG hardcode password mặc định nữa */
     @Value("${ADMIN_PASSWORD:}")
@@ -61,13 +68,17 @@ public class ApplicationInitConfig {
                                         BranchRepository branchRepository,
                                         StaffRepository staffRepository,
                                         StaffSkillRepository staffSkillRepository,
-                                        ShiftRepository shiftRepository) {
+                                        ShiftRepository shiftRepository,
+                                        TaxConfigRepository taxConfigRepository,
+                                        DepositPolicyRepository depositPolicyRepository) {
         return args -> {
             seedAdmin(userRepository);
             seedServices(serviceRepository);
             Branch branch = seedBranch(branchRepository);
             seedStaff(staffRepository, staffSkillRepository, serviceRepository, branch);
             seedShifts(shiftRepository, staffRepository);
+            seedTaxConfig(taxConfigRepository);
+            seedDepositPolicy(depositPolicyRepository);
         };
     }
 
@@ -168,6 +179,44 @@ public class ApplicationInitConfig {
                 .toList();
         staffSkillRepository.saveAll(skills);
         log.warn("Seeded {} staff with {} skills", staff.size(), skills.size());
+    }
+
+    private void seedTaxConfig(TaxConfigRepository repository) {
+        if (repository.count() > 0) {
+            return;
+        }
+        TaxMode mode;
+        try {
+            mode = TaxMode.valueOf(billingProperties.getTaxMode().trim().toUpperCase());
+        } catch (RuntimeException ex) {
+            mode = TaxMode.SMALL_BUSINESS;
+        }
+        BigDecimal rate = mode == TaxMode.SMALL_BUSINESS
+                ? new BigDecimal("0.00") : billingProperties.getTaxRate();
+        repository.save(TaxConfig.builder()
+                .taxMode(mode.name())
+                .taxRate(rate)
+                .taxCode(billingProperties.getTaxCode())
+                .revenueAccount(billingProperties.getRevenueAccount())
+                .active(true)
+                .validFrom(java.time.LocalDateTime.now())
+                .createdAt(java.time.LocalDateTime.now())
+                .build());
+        log.warn("Seeded tax_config ({}, {}%)", mode, rate);
+    }
+
+    private void seedDepositPolicy(DepositPolicyRepository repository) {
+        if (repository.existsById(DepositPolicy.SINGLETON_ID)) {
+            return;
+        }
+        repository.save(DepositPolicy.builder()
+                .id(DepositPolicy.SINGLETON_ID)
+                .enabled(billingProperties.isDepositEnabled())
+                .percent(billingProperties.getDepositPercent())
+                .updatedAt(java.time.LocalDateTime.now())
+                .build());
+        log.warn("Seeded deposit_policy (enabled={}, {}%)",
+                billingProperties.isDepositEnabled(), billingProperties.getDepositPercent());
     }
 
     private void seedShifts(ShiftRepository shiftRepository, StaffRepository staffRepository) {
