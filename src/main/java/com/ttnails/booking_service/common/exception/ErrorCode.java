@@ -39,6 +39,18 @@ public enum ErrorCode {
     REFUND_EXCEEDS_PAYMENT("Erstattungsbetrag übersteigt den Zahlungsbetrag", HttpStatus.BAD_REQUEST),
     INVALID_AMOUNT("Betrag muss größer als 0 sein", HttpStatus.BAD_REQUEST),
 
+    // 400 — Sprint 4 loyalty / voucher / review
+    LOYALTY_INSUFFICIENT_POINTS("Nicht genügend Punkte vorhanden", HttpStatus.BAD_REQUEST),
+    LOYALTY_REDEEM_BELOW_MIN("Die Mindesteinlösung an Punkten wurde nicht erreicht", HttpStatus.BAD_REQUEST),
+    LOYALTY_REDEEM_EXCEEDS_CAP("Der Punkterabatt überschreitet die Obergrenze Ihrer Stufe", HttpStatus.BAD_REQUEST),
+    LOYALTY_CUSTOMER_REQUIRED("Für diese Aktion ist ein Kundenkonto erforderlich", HttpStatus.BAD_REQUEST),
+    LOYALTY_QR_INVALID("QR-Code ist ungültig", HttpStatus.BAD_REQUEST),
+    VOUCHER_MIN_SPEND_NOT_MET("Der Mindestumsatz für diesen Gutschein wurde nicht erreicht", HttpStatus.BAD_REQUEST),
+    VOUCHER_VALUE_INVALID("Gutscheinwert ist ungültig", HttpStatus.BAD_REQUEST),
+    REFERRAL_SELF("Sie können sich nicht selbst empfehlen", HttpStatus.BAD_REQUEST),
+    BIRTHDAY_NOT_ELIGIBLE("Der Geburtstagsbonus ist derzeit nicht verfügbar", HttpStatus.BAD_REQUEST),
+    REVIEW_RATING_INVALID("Bewertung muss zwischen 1 und 5 liegen", HttpStatus.BAD_REQUEST),
+
     // 401 / 403
     FAILED_AUTHENTICATED("Wrong log-in infos", HttpStatus.UNAUTHORIZED),
     AUTHENTICATION_REQUIRED("Authentication required", HttpStatus.UNAUTHORIZED),
@@ -47,6 +59,9 @@ public enum ErrorCode {
 
     // 404 / 405 / 406 / 409 / 415
     NOT_FOUND("Can't find", HttpStatus.NOT_FOUND),
+    LOYALTY_ACCOUNT_NOT_FOUND("Loyalty-Konto nicht gefunden", HttpStatus.NOT_FOUND),
+    VOUCHER_NOT_FOUND("Gutschein nicht gefunden", HttpStatus.NOT_FOUND),
+    REFERRAL_NOT_FOUND("Empfehlungscode nicht gefunden", HttpStatus.NOT_FOUND),
     METHOD_NOT_ALLOWED("HTTP method not allowed", HttpStatus.METHOD_NOT_ALLOWED),
     UNSUPPORTED_MEDIA_TYPE("Unsupported media type", HttpStatus.UNSUPPORTED_MEDIA_TYPE),
     SLOT_FULL("This time slot is full. Please choose another time.", HttpStatus.CONFLICT),
@@ -82,6 +97,25 @@ public enum ErrorCode {
     CASH_SESSION_ALREADY_OPEN("Es ist bereits eine Kassensitzung geöffnet", HttpStatus.CONFLICT),
     CASH_SESSION_NOT_OPEN("Es ist keine Kassensitzung geöffnet", HttpStatus.CONFLICT),
     DEPOSIT_NOT_REFUNDABLE("Diese Anzahlung kann nicht erstattet werden", HttpStatus.CONFLICT),
+
+    // 409 — Sprint 4 loyalty / voucher / review
+    LOYALTY_QR_EXPIRED("QR-Code ist abgelaufen. Bitte neu erzeugen.", HttpStatus.CONFLICT),
+    LOYALTY_QR_ALREADY_USED("QR-Code wurde bereits verwendet", HttpStatus.CONFLICT),
+    LOYALTY_BOOKING_NOT_INVOICED("Für diesen Termin wurde noch keine Rechnung erstellt", HttpStatus.CONFLICT),
+    LOYALTY_BOOKING_CUSTOMER_MISMATCH("QR-Code gehört nicht zu diesem Termin", HttpStatus.CONFLICT),
+    VOUCHER_EXPIRED("Gutschein ist abgelaufen", HttpStatus.CONFLICT),
+    VOUCHER_NOT_STARTED("Gutschein ist noch nicht gültig", HttpStatus.CONFLICT),
+    VOUCHER_INACTIVE("Gutschein ist nicht aktiv", HttpStatus.CONFLICT),
+    VOUCHER_USAGE_LIMIT_REACHED("Gutschein wurde bereits vollständig eingelöst", HttpStatus.CONFLICT),
+    VOUCHER_CUSTOMER_LIMIT_REACHED("Gutschein wurde von Ihnen bereits eingelöst", HttpStatus.CONFLICT),
+    VOUCHER_NOT_STACKABLE("Dieser Gutschein kann nicht mit anderen Rabatten kombiniert werden", HttpStatus.CONFLICT),
+    VOUCHER_ALREADY_REDEEMED("Gutschein wurde für diesen Termin bereits verwendet", HttpStatus.CONFLICT),
+    REVIEW_BOOKING_NOT_COMPLETED("Nur abgeschlossene Termine können bewertet werden", HttpStatus.CONFLICT),
+    REVIEW_ALREADY_EXISTS("Für diesen Termin existiert bereits eine Bewertung", HttpStatus.CONFLICT),
+    REVIEW_NOT_MODERATABLE("Bewertung kann in diesem Status nicht bearbeitet werden", HttpStatus.CONFLICT),
+    REFERRAL_ALREADY_REDEEMED("Sie wurden bereits empfohlen", HttpStatus.CONFLICT),
+    REFERRAL_CODE_ALREADY_BOUND("Dieser Empfehlungscode wurde bereits verwendet", HttpStatus.CONFLICT),
+    BENEFIT_NOT_AVAILABLE("Diese Vorteilsleistung ist derzeit nicht verfügbar", HttpStatus.CONFLICT),
 
     // 429
     TOO_MANY_REQUESTS("Zu viele Anfragen. Bitte versuchen Sie es später erneut.", HttpStatus.TOO_MANY_REQUESTS),

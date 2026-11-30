@@ -105,6 +105,32 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void sprint4MigrationCreatesLoyaltyVoucherReviewSchema() {
+        for (String table : new String[]{"loyalty_program_config", "loyalty_account",
+                "loyalty_transaction", "qr_token", "tier_history", "loyalty_benefit_usage",
+                "voucher", "voucher_redemption", "review", "referral"}) {
+            assertThat(tableCount(table))
+                    .as("bảng %s phải tồn tại sau V5__sprint4_loyalty_voucher_review.sql", table)
+                    .isEqualTo(1);
+        }
+
+        for (String column : new String[]{"loyalty_customer_id", "voucher_code", "voucher_discount",
+                "points_redeemed", "points_discount", "points_earned", "points_reversed",
+                "redeem_restored", "loyalty_tier"}) {
+            assertThat(columnCount("invoice", column))
+                    .as("invoice.%s phải tồn tại sau V5", column)
+                    .isEqualTo(1);
+        }
+
+        for (String column : new String[]{"earn_rate", "point_value", "gold_min_spend",
+                "platinum_max_redeem_percent", "soft_landing_months"}) {
+            assertThat(columnCount("loyalty_program_config", column))
+                    .as("loyalty_program_config.%s phải tồn tại sau V5", column)
+                    .isEqualTo(1);
+        }
+    }
+
+    @Test
     void sprint1MigrationSeedsDefaultBranch() {
         Integer count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM branch WHERE active = TRUE", Integer.class);

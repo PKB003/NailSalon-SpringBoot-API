@@ -111,6 +111,7 @@ public class BookingService {
     private final WaitlistService waitlistService;
     private final BookingPolicyProperties policyProperties;
     private final ObjectMapper objectMapper;
+    private final com.ttnails.booking_service.loyalty.service.BenefitService benefitService;
 
     public BookingService(BookingRepository bookingRepository,
                           BookingItemRepository bookingItemRepository,
@@ -129,7 +130,8 @@ public class BookingService {
                           AuditService auditService,
                           WaitlistService waitlistService,
                           BookingPolicyProperties policyProperties,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper,
+                          com.ttnails.booking_service.loyalty.service.BenefitService benefitService) {
         this.bookingRepository = bookingRepository;
         this.bookingItemRepository = bookingItemRepository;
         this.historyRepository = historyRepository;
@@ -148,6 +150,7 @@ public class BookingService {
         this.waitlistService = waitlistService;
         this.policyProperties = policyProperties;
         this.objectMapper = objectMapper;
+        this.benefitService = benefitService;
     }
 
     // ==================== Tạo booking (S1-05 + S2-01/05/07) ====================
@@ -703,11 +706,16 @@ public class BookingService {
         CancellationPolicyService.ResolvedPolicy policy = cancellationPolicyService.resolve(booking);
         boolean late = cancellationPolicyService.isLate(oldStart, policy, LocalDateTime.now());
         if (late) {
-            if (!staff) {
-                throw new AppException(ErrorCode.RESCHEDULE_TOO_LATE);
-            }
-            if (request.getReason() == null || request.getReason().isBlank()) {
-                throw new AppException(ErrorCode.REASON_REQUIRED);
+            // S4-05: Gold/Platinum có N lượt đổi lịch muộn/tháng.
+            boolean coveredByBenefit = !staff && booking.getUser() != null
+                    && benefitService.tryConsumeLateReschedule(booking.getUser().getId());
+            if (!coveredByBenefit) {
+                if (!staff) {
+                    throw new AppException(ErrorCode.RESCHEDULE_TOO_LATE);
+                }
+                if (request.getReason() == null || request.getReason().isBlank()) {
+                    throw new AppException(ErrorCode.REASON_REQUIRED);
+                }
             }
         }
 

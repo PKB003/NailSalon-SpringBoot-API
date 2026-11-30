@@ -57,6 +57,17 @@ public class InvoiceResponse {
     private String tseTxNumber;
     private String tseSerialNumber;
 
+    // --- Sprint 4 loyalty snapshot ---
+    private String loyaltyCustomerId;
+    private String loyaltyTier;
+    private String voucherCode;
+    private BigDecimal voucherDiscount;
+    private Integer pointsRedeemed;
+    private BigDecimal pointsDiscount;
+    private Integer pointsEarned;
+    private Integer pointsReversed;
+    private Integer redeemRestored;
+
     private List<InvoiceLineResponse> lines;
     private List<PaymentResponse> payments;
     private List<RefundResponse> refunds;

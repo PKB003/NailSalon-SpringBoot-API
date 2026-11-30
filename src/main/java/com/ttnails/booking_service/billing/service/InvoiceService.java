@@ -17,6 +17,7 @@ import com.ttnails.booking_service.common.dto.PageResponse;
 import com.ttnails.booking_service.common.exception.AppException;
 import com.ttnails.booking_service.common.exception.ErrorCode;
 import com.ttnails.booking_service.common.exception.NotFoundException;
+import com.ttnails.booking_service.loyalty.service.LoyaltyCheckoutService;
 import com.ttnails.booking_service.services.entity.Service;
 import com.ttnails.booking_service.services.repository.ServiceRepository;
 import com.ttnails.booking_service.staff.entity.Branch;
@@ -74,7 +75,7 @@ public class InvoiceService {
     private final TseTransactionRepository tseTransactionRepository;
     private final BillingProperties properties;
     private final AuditService auditService;
-
+    private final com.ttnails.booking_service.loyalty.service.LoyaltyCheckoutService loyaltyCheckoutService;
     // ==================== Checkout ====================
 
     @Transactional
@@ -111,6 +112,16 @@ public class InvoiceService {
             throw new AppException(ErrorCode.INVALID_REQUEST);
         }
 
+        // S4-03: voucher trước, rồi điểm; cả hai cộng vào discount phân bổ theo dòng.
+        LoyaltyCheckoutService.PrepareResult loyaltyPlan = loyaltyCheckoutService.prepare(
+                booking, subtotal, discount, request.getVoucherCode(), request.getRedeemPoints());
+        BigDecimal totalDiscount = TaxService.money(discount
+                .add(loyaltyPlan.voucherDiscount())
+                .add(loyaltyPlan.pointsDiscount()));
+        if (totalDiscount.compareTo(subtotal) > 0) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
+
         // Phân bổ discount theo tỷ trọng từng dòng, dòng cuối nhận phần dư làm tròn.
         BigDecimal allocated = BigDecimal.ZERO;
         List<InvoiceLine> lines = new ArrayList<>();
@@ -118,9 +129,9 @@ public class InvoiceService {
         for (int i = 0; i < seeds.size(); i++) {
             SeedLine seed = seeds.get(i);
             BigDecimal share = i == seeds.size() - 1
-                    ? TaxService.money(discount.subtract(allocated))
+                    ? TaxService.money(totalDiscount.subtract(allocated))
                     : (subtotal.signum() > 0
-                            ? TaxService.money(discount.multiply(seed.grossBefore())
+                            ? TaxService.money(totalDiscount.multiply(seed.grossBefore())
                                     .divide(subtotal, 2, RoundingMode.HALF_UP))
                             : BigDecimal.ZERO);
             allocated = allocated.add(share);
@@ -158,6 +169,7 @@ public class InvoiceService {
         BigDecimal amountDue = TaxService.money(grossTotal.add(tip));
 
         validatePayments(request.getPayments(), amountDue);
+        LocalDate serviceDate = resolveServiceDate(request, booking);
 
         Invoice invoice = Invoice.builder()
                 .invoiceNumber(invoiceNumberService.nextInvoiceNumber(branchId))
@@ -171,12 +183,18 @@ public class InvoiceService {
                 .netTotal(netTotal)
                 .vatTotal(vatTotal)
                 .grossTotal(grossTotal)
-                .discountTotal(discount)
+                .discountTotal(totalDiscount)
                 .tipTotal(tip)
                 .amountDue(amountDue)
                 .paidTotal(amountDue)
                 .refundedTotal(new BigDecimal("0.00"))
-                .serviceDate(resolveServiceDate(request, booking))
+                .voucherDiscount(new BigDecimal("0.00"))
+                .pointsRedeemed(0)
+                .pointsDiscount(new BigDecimal("0.00"))
+                .pointsEarned(0)
+                .pointsReversed(0)
+                .redeemRestored(0)
+                .serviceDate(serviceDate)
                 .issuedAt(now)
                 .sellerName(properties.getSellerName())
                 .sellerAddress(properties.getSellerAddress())
@@ -196,6 +214,9 @@ public class InvoiceService {
             line.setInvoiceId(invoice.getId());
         }
         lines = lineRepository.saveAll(lines);
+
+        // S4-03: ghi voucher redemption + cộng điểm + xét hạng (cùng transaction).
+        loyaltyCheckoutService.apply(invoice, loyaltyPlan, lines, serviceDate, actor);
 
         if (tip.signum() > 0) {
             InvoiceLine tipLine = InvoiceLine.builder()
@@ -317,7 +338,7 @@ public class InvoiceService {
         UUID cashSessionId = PaymentMethod.CASH.name().equals(payment.getMethod())
                 ? cashSessionService.findOpenId(invoice.getBranchId()) : null;
 
-        refundRepository.save(Refund.builder()
+        Refund refund = refundRepository.save(Refund.builder()
                 .paymentId(paymentId)
                 .invoiceId(invoice.getId())
                 .method(payment.getMethod())
@@ -340,6 +361,9 @@ public class InvoiceService {
                 ? InvoiceStatus.REFUNDED.name() : InvoiceStatus.PARTIALLY_REFUNDED.name());
         invoice.setUpdatedAt(now);
         invoiceRepository.save(invoice);
+
+        // S4-03: trừ điểm đã cộng + trả điểm đã đổi theo tỷ lệ hoàn tiền.
+        loyaltyCheckoutService.reverse(invoice, refund.getId().toString(), false, actor);
 
         if (cashSessionId != null) {
             cashSessionService.recordMovement(cashSessionId, CashMovementType.REFUND, amount.negate(),
@@ -437,6 +461,15 @@ public class InvoiceService {
                 .stornoOfInvoiceId(original.getId())
                 .stornoReason(trim(reason, 500))
                 .note("Stornorechnung zu " + original.getInvoiceNumber())
+                .loyaltyCustomerId(original.getLoyaltyCustomerId())
+                .loyaltyTier(original.getLoyaltyTier())
+                .voucherCode(original.getVoucherCode())
+                .voucherDiscount(original.getVoucherDiscount().negate())
+                .pointsRedeemed(-original.getPointsRedeemed())
+                .pointsDiscount(original.getPointsDiscount().negate())
+                .pointsEarned(-original.getPointsEarned())
+                .pointsReversed(0)
+                .redeemRestored(0)
                 .createdBy(actor)
                 .createdAt(now)
                 .updatedAt(now)
@@ -470,6 +503,9 @@ public class InvoiceService {
                     .build());
         }
         stornoLines = lineRepository.saveAll(stornoLines);
+
+        // S4-03: storno hoàn toàn bộ → trả điểm đã đổi, trừ toàn bộ điểm đã cộng.
+        loyaltyCheckoutService.reverse(original, storno.getId().toString(), true, actor);
 
         TseSignature signature = tseSigningService.signStorno(storno, original, stornoLines, originalPayments);
         storno.setTseTxId(signature.txId());
@@ -585,6 +621,16 @@ public class InvoiceService {
                 .tseQrPayload(tse != null ? tse.getQrPayload() : null)
                 .tseTxNumber(tse != null ? tse.getTxNumber() : null)
                 .tseSerialNumber(tse != null ? tse.getSerialNumber() : null)
+                .loyaltyCustomerId(invoice.getLoyaltyCustomerId() != null
+                        ? invoice.getLoyaltyCustomerId().toString() : null)
+                .loyaltyTier(invoice.getLoyaltyTier())
+                .voucherCode(invoice.getVoucherCode())
+                .voucherDiscount(invoice.getVoucherDiscount())
+                .pointsRedeemed(invoice.getPointsRedeemed())
+                .pointsDiscount(invoice.getPointsDiscount())
+                .pointsEarned(invoice.getPointsEarned())
+                .pointsReversed(invoice.getPointsReversed())
+                .redeemRestored(invoice.getRedeemRestored())
                 .lines(lines.stream().map(InvoiceService::toLine).toList())
                 .payments(payments.stream().map(InvoiceService::toPayment).toList())
                 .refunds(refunds.stream().map(InvoiceService::toRefund).toList())

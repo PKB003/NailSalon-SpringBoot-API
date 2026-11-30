@@ -6,7 +6,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +30,22 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID>, JpaSpec
 
     List<Invoice> findByServiceDateBetweenOrderByServiceDateAscIssuedAtAsc(
             java.time.LocalDate from, java.time.LocalDate to);
+
+    /**
+     * Doanh thu dịch vụ rolling 12 tháng cho tier engine (S4-04): gross trừ tip,
+     * trừ phần đã refund; bỏ Storno.
+     */
+    @Query("""
+            SELECT COALESCE(SUM(
+                CASE WHEN (i.grossTotal - i.tipTotal - i.refundedTotal) > 0
+                     THEN (i.grossTotal - i.tipTotal - i.refundedTotal)
+                     ELSE 0 END), 0)
+            FROM Invoice i
+            WHERE i.customerId = :customerId
+              AND i.status <> 'STORNO'
+              AND i.issuedAt >= :from
+            """)
+    BigDecimal sumServiceSpend(@Param("customerId") UUID customerId, @Param("from") LocalDateTime from);
 
     @Override
     Page<Invoice> findAll(Specification<Invoice> spec, Pageable pageable);

@@ -56,6 +56,7 @@ public class ApplicationInitConfig {
 
     PasswordEncoder passwordEncoder;
     BillingProperties billingProperties;
+    com.ttnails.booking_service.loyalty.service.LoyaltyConfigService loyaltyConfigService;
 
     /** Mật khẩu admin đọc từ biến môi trường — KHÔNG hardcode password mặc định nữa */
     @Value("${ADMIN_PASSWORD:}")
@@ -79,6 +80,7 @@ public class ApplicationInitConfig {
             seedShifts(shiftRepository, staffRepository);
             seedTaxConfig(taxConfigRepository);
             seedDepositPolicy(depositPolicyRepository);
+            seedLoyaltyConfig();
         };
     }
 
@@ -219,8 +221,12 @@ public class ApplicationInitConfig {
                 billingProperties.isDepositEnabled(), billingProperties.getDepositPercent());
     }
 
-    private void seedShifts(ShiftRepository shiftRepository, StaffRepository staffRepository) {
-        if (shiftRepository.count() > 0) {
+    /** Cấu hình loyalty mặc định (D18/S4-01); đổi rule bằng bản ghi mới qua API. */
+    private void seedLoyaltyConfig() {
+        loyaltyConfigService.createDefaultIfMissing();
+    }
+
+    private void seedShifts(ShiftRepository shiftRepository, StaffRepository staffRepository) {        if (shiftRepository.count() > 0) {
             return;
         }
         List<Staff> staff = staffRepository.findAll();

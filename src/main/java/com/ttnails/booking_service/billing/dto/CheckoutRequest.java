@@ -41,6 +41,12 @@ public class CheckoutRequest {
     @DecimalMin(value = "0.00", message = "Trinkgeld darf nicht negativ sein")
     private BigDecimal tipAmount = BigDecimal.ZERO;
 
+    /** Mã voucher áp cho hoá đơn (S4-06); rỗng = không dùng. */
+    private String voucherCode;
+
+    /** Số điểm khách muốn đổi (S4-03); null/0 = không đổi. */
+    private Integer redeemPoints;
+
     /** Phân bổ tip thủ công; rỗng → mặc định 80% thợ / 20% house. */
     @Valid
     private List<TipShareRequest> tipDistribution = new ArrayList<>();

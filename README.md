@@ -20,11 +20,12 @@ docker compose up --build
 - Health: http://localhost:8080/actuator/health (Docker healthcheck dùng endpoint này)
 - MySQL có healthcheck; app chỉ start khi MySQL healthy.
 - Flyway tự chạy `V1__init.sql` + `V2__sprint1_staff_availability.sql` +
-  `V3__sprint2_booking_v2.sql` + `V4__sprint3_billing_tax_tse.sql` trước khi Hibernate
+  `V3__sprint2_booking_v2.sql` + `V4__sprint3_billing_tax_tse.sql` +
+  `V5__sprint4_loyalty_voucher_review.sql` trước khi Hibernate
   khởi động (`ddl-auto=none`).
 - Lần chạy đầu seed: admin, 6 dịch vụ mẫu, 1 chi nhánh `Europe/Berlin`, 3 thợ
-  (Minh/Linh/Hoa) + kỹ năng + ca 09:00–18:00 Mon–Sat trong 14 ngày, `tax_config` (§19)
-  và `deposit_policy` (tắt, 20%).
+  (Minh/Linh/Hoa) + kỹ năng + ca 09:00–18:00 Mon–Sat trong 14 ngày, `tax_config` (§19),
+  `deposit_policy` (tắt, 20%) và `loyalty_program_config` (D18).
 
 > **Đổi `MYSQL_ROOT_PASSWORD` sau lần chạy đầu?** MySQL chỉ dùng biến này khi khởi tạo
 > volume. Nếu đổi, phải `docker compose down -v` (xoá dữ liệu dev) rồi `up` lại, nếu không
@@ -79,6 +80,13 @@ Trên Windows PowerShell dùng `$env:JWT_SECRET_KEY="..."` thay cho `export`.
     Z-report, VAT/commission, DATEV, DSFinV-K, PDF §14, deposit, tax engine,
     chuyển §19 ↔ 19%, cấp số hoá đơn 20 thread.
   - `FlywayMigrationTest` — chạy V1→V4 trên DB trống (H2 MODE=MySQL).
+- **Sprint 4:**
+  - `Sprint4LoyaltyTest` (12) — welcome idempotent + `balance = SUM(ledger)`, earn trên
+    net service, QR scan 2 lần chỉ cộng 1 lần, redeem vượt cap → 400, refund hoàn điểm
+    theo tỷ lệ, tier rolling 12 tháng + `tier_history`, benefit đổi lịch muộn giới hạn/tháng,
+    voucher % + redemption, voucher hết hạn → 409, review chỉ booking `COMPLETED` +
+    1 review/booking + moderation, referral self → 400 + thưởng 2 phía, expiry FIFO.
+  - `FlywayMigrationTest` — chạy V1→V5 trên DB trống (H2 MODE=MySQL).
 - JaCoCo gate: instruction coverage ≥ 25% (S1 thực tế ~73%, line ~77%, branch ~52%).
   Mục tiêu dài hạn theo Plan §7.3: line ≥ 70%, branch ≥ 60%.
 
@@ -133,10 +141,12 @@ secret thật override bằng env. Không commit `.env`.
 - [Flyway migrate & rollback V2 (Sprint 1)](docs/db/rollback-V2.md)
 - [Flyway migrate & rollback V3 (Sprint 2)](docs/db/rollback-V3.md)
 - [Flyway migrate & rollback V4 (Sprint 3)](docs/db/rollback-V4.md)
+- [Flyway migrate & rollback V5 (Sprint 4)](docs/db/rollback-V5.md)
 - [Ghi chú Sprint 2 cho frontend (S2-10)](docs/sprint2-frontend-notes.md)
 - [fiskaly SIGN DE — sandbox & tích hợp](docs/tse/fiskaly-setup.md)
 - [Thiết kế TSE — fiskaly SIGN DE (S3)](docs/tse/tse-design.md)
 - [Sprint 3 — trạng thái & thứ tự triển khai](docs/sprint3/README.md)
+- [Sprint 4 — loyalty, QR, voucher, review, referral](docs/sprint4/README.md)
 - [Plan.md](Plan.md) — phân tích, kiến trúc, roadmap, test strategy, runbook thuế/TSE.
 
 ## Sprint 1 — Staff & Availability Engine
@@ -213,6 +223,38 @@ Chi tiết endpoint + ví dụ JSON: [API-ENDPOINTS.md](API-ENDPOINTS.md).
 Rollback migration: [docs/db/rollback-V4.md](docs/db/rollback-V4.md).
 Thiết kế + runbook TSE: [docs/tse/tse-design.md](docs/tse/tse-design.md).
 Trạng thái task Sprint 3: [docs/sprint3/README.md](docs/sprint3/README.md).
+
+## Sprint 4 — Loyalty, QR, Voucher, Review & Referral
+
+Backend hoàn thiện **2026-12-01**:
+
+- **Schema V5:** `loyalty_program_config`, `loyalty_account`, `loyalty_transaction`,
+  `qr_token`, `tier_history`, `loyalty_benefit_usage`, `voucher`, `voucher_redemption`,
+  `review`, `referral`; cột snapshot loyalty trên `invoice`.
+- **S4-01** ví điểm + ledger **append-only**; `reference_key` unique là chốt idempotency;
+  `balance = SUM(ledger)`; welcome 20 điểm khi mở ví.
+- **S4-02** QR tích điểm: token Base64Url 32 byte, DB lưu **SHA-256**, TTL 5 phút,
+  dùng 1 lần; scan idempotent theo `bookingId` (`alreadyApplied=true` khi lặp).
+- **S4-03** redeem điểm khi checkout: voucher → điểm → cọc; cap theo hạng
+  (Silver 10% / Gold 15% / Platinum 20%); refund/Storno hoàn điểm theo tỷ lệ.
+- **S4-04** tier engine rolling 12 tháng: Silver 0–299, Gold 300–799, Platinum ≥ 800
+  (hệ số 1,0/1,25/1,5); lên hạng ngay, xuống hạng sau soft-landing 1 tháng.
+- **S4-05** quyền lợi hạng: sinh nhật, ưu tiên đặt lịch, đổi lịch muộn miễn phí
+  (Gold 1/tháng, Platinum 2/tháng), free add-on (Platinum 1/quý).
+- **S4-06** voucher CRUD/validate/usage limit/expiry/stacking; 1 voucher/checkout,
+  row lock khi prepare, hết hạn giữa checkout → `409 VOUCHER_EXPIRED`.
+- **S4-07** review chỉ booking `COMPLETED`, 1 review/booking, moderation
+  `PENDING → APPROVED | REJECTED`; chỉ `APPROVED` hiển thị công khai.
+- **S4-08** referral `REF-XXXXXX`, chống self-referral, thưởng 50 điểm mỗi phía sau
+  dịch vụ đầu tiên; happy hour x2 Thứ Ba/Thứ Tư.
+- **S4-09** frontend loyalty UI + UAT — ngoài repo backend.
+
+Cấu hình loyalty versioned qua `GET/PUT /loyalty/config` (không cần deploy). Điểm hết hạn
+sau 12 tháng theo FIFO (job 03:20 hằng ngày + `POST /loyalty/admin/expire`).
+
+Chi tiết endpoint + ví dụ JSON: [API-ENDPOINTS.md](API-ENDPOINTS.md).
+Rollback migration: [docs/db/rollback-V5.md](docs/db/rollback-V5.md).
+Trạng thái task Sprint 4: [docs/sprint4/README.md](docs/sprint4/README.md).
 
 ## CI
 

@@ -125,6 +125,34 @@ public class Invoice {
     @Column(name = "tse_status", length = 32)
     private String tseStatus;
 
+    // --- Sprint 4: loyalty snapshot (S4-03) ---
+    @Column(name = "loyalty_customer_id")
+    private UUID loyaltyCustomerId;
+
+    @Column(name = "voucher_code", length = 64)
+    private String voucherCode;
+
+    @Column(name = "voucher_discount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal voucherDiscount;
+
+    @Column(name = "points_redeemed", nullable = false)
+    private int pointsRedeemed;
+
+    @Column(name = "points_discount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal pointsDiscount;
+
+    @Column(name = "points_earned", nullable = false)
+    private int pointsEarned;
+
+    @Column(name = "points_reversed", nullable = false)
+    private int pointsReversed;
+
+    @Column(name = "redeem_restored", nullable = false)
+    private int redeemRestored;
+
+    @Column(name = "loyalty_tier", length = 16)
+    private String loyaltyTier;
+
     @Column(name = "created_by")
     private String createdBy;
 

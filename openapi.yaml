@@ -2201,6 +2201,632 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/LegacyBooking' }
 
+  # =====================================================================
+  # Sprint 4 — Loyalty, QR, Voucher, Review, Referral
+  # =====================================================================
+  /loyalty/me:
+    get:
+      tags: [Loyalty]
+      summary: Ví điểm + hạng + quyền lợi của tôi
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoyaltyAccount' }
+
+  /loyalty/me/transactions:
+    get:
+      tags: [Loyalty]
+      summary: Ledger điểm của tôi
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/me/benefits:
+    get:
+      tags: [Loyalty]
+      summary: Quyền lợi hạng còn lại trong kỳ
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/me/birthday:
+    post:
+      tags: [Loyalty]
+      summary: Nhận thưởng sinh nhật (idempotent theo năm)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/me/qr:
+    get:
+      tags: [Loyalty]
+      summary: Cấp QR tích điểm (TTL 5 phút, dùng 1 lần)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          token: { type: string }
+                          customerId: { type: string, format: uuid }
+                          expiresAt: { type: string, format: date-time }
+
+  /loyalty/scan:
+    post:
+      tags: [Loyalty]
+      summary: Lễ tân scan QR gắn booking (idempotent theo booking)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qrToken, bookingId]
+              properties:
+                qrToken: { type: string }
+                bookingId: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          bookingId: { type: integer, format: int64 }
+                          customerId: { type: string, format: uuid }
+                          pointsEarned: { type: integer }
+                          balance: { type: integer }
+                          tier: { type: string }
+                          alreadyApplied: { type: boolean }
+                          appliedAt: { type: string, format: date-time }
+        '409':
+          description: QR hết hạn / đã dùng / booking chưa có hoá đơn
+
+  /loyalty/customers/{customerId}:
+    parameters:
+      - name: customerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Loyalty]
+      summary: Ví điểm của khách (staff)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoyaltyAccount' }
+
+  /loyalty/customers/{customerId}/redeem-preview:
+    parameters:
+      - name: customerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Loyalty]
+      summary: Xem trước điểm có thể đổi (không trừ điểm)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [billAmount]
+              properties:
+                billAmount: { type: number }
+                points: { type: integer }
+                voucherCode: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/customers/{customerId}/benefits/free-addon:
+    parameters:
+      - name: customerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Loyalty]
+      summary: Tiêu 1 free add-on (Platinum)
+      parameters:
+        - name: reference
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+        '409':
+          description: Quyền lợi đã dùng hết trong kỳ
+
+  /loyalty/accounts:
+    get:
+      tags: [Loyalty]
+      summary: Danh sách ví điểm (ADMIN/MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/liability:
+    get:
+      tags: [Loyalty]
+      summary: Nợ điểm phải trả (ADMIN/MANAGER)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/config:
+    get:
+      tags: [Loyalty]
+      summary: Cấu hình loyalty hiện hành
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoyaltyConfig' }
+    put:
+      tags: [Loyalty]
+      summary: Tạo cấu hình mới (ADMIN) — không cần deploy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoyaltyConfig' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LoyaltyConfig' }
+
+  /loyalty/config/history:
+    get:
+      tags: [Loyalty]
+      summary: Lịch sử cấu hình loyalty (ADMIN)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/admin/expire:
+    post:
+      tags: [Loyalty]
+      summary: Chạy job hết hạn điểm (ADMIN/MANAGER)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/admin/tier-refresh:
+    post:
+      tags: [Loyalty]
+      summary: Xét lại hạng toàn bộ khách (ADMIN)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /loyalty/admin/birthday-run:
+    post:
+      tags: [Loyalty]
+      summary: Tặng sinh nhật cho khách đủ điều kiện trong tháng (ADMIN)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /vouchers:
+    get:
+      tags: [Loyalty]
+      summary: Danh sách voucher (staff)
+      parameters:
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - name: code
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+    post:
+      tags: [Loyalty]
+      summary: Tạo voucher (ADMIN/MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Voucher' }
+      responses:
+        '200':
+          description: OK (envelope code 201)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+
+  /vouchers/validate:
+    post:
+      tags: [Loyalty]
+      summary: Kiểm tra voucher (không tiêu lượt)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, billAmount]
+              properties:
+                code: { type: string }
+                billAmount: { type: number }
+                manualDiscount: { type: number }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /vouchers/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Loyalty]
+      summary: Chi tiết voucher
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Voucher' }
+    put:
+      tags: [Loyalty]
+      summary: Cập nhật voucher (ADMIN/MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Voucher' }
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags: [Loyalty]
+      summary: Ngừng voucher (soft delete)
+      responses:
+        '200':
+          description: OK
+
+  /vouchers/{id}/redemptions:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Loyalty]
+      summary: Lịch sử dùng voucher
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /reviews:
+    get:
+      tags: [Loyalty]
+      summary: Review công khai (mặc định APPROVED)
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+        - name: staffId
+          in: query
+          schema: { type: integer, format: int64 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+    post:
+      tags: [Loyalty]
+      summary: Tạo review cho booking đã hoàn thành
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bookingId, rating]
+              properties:
+                bookingId: { type: integer, format: int64 }
+                rating: { type: integer, minimum: 1, maximum: 5 }
+                content: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: OK (envelope code 201)
+        '409':
+          description: Booking chưa hoàn thành hoặc đã có review
+
+  /reviews/my:
+    get:
+      tags: [Loyalty]
+      summary: Review của tôi
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /reviews/booking/{bookingId}/eligibility:
+    parameters:
+      - name: bookingId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Loyalty]
+      summary: Booking có được review hay không
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /reviews/staff/{staffId}:
+    parameters:
+      - name: staffId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Loyalty]
+      summary: Tổng hợp review APPROVED của thợ (public)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /reviews/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Loyalty]
+      summary: Chi tiết review
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /reviews/{id}/moderate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Loyalty]
+      summary: Duyệt/từ chối review (ADMIN/MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [APPROVED, REJECTED] }
+                note: { type: string }
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: Review không ở trạng thái PENDING
+
+  /reviews/{id}/reply:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Loyalty]
+      summary: Trả lời review đã duyệt (ADMIN/MANAGER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reply]
+              properties:
+                reply: { type: string, maxLength: 1000 }
+      responses:
+        '200':
+          description: OK
+
+  /referrals/my-code:
+    get:
+      tags: [Loyalty]
+      summary: Mã giới thiệu của tôi (tạo nếu chưa có)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /referrals/my:
+    get:
+      tags: [Loyalty]
+      summary: Các referral tôi đã tạo
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /referrals/redeem:
+    post:
+      tags: [Loyalty]
+      summary: Nhập mã giới thiệu của người khác
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Tự giới thiệu chính mình
+        '409':
+          description: Mã đã dùng hoặc bạn đã được giới thiệu
+
+  /referrals:
+    get:
+      tags: [Loyalty]
+      summary: Danh sách referral (ADMIN/MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
+  /referrals/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Loyalty]
+      summary: Chi tiết referral (ADMIN/MANAGER)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiEnvelope' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2915,3 +3541,86 @@ components:
         reference: { type: string }
         paidAt: { type: string, format: date-time }
         cashSessionId: { type: string, format: uuid }
+
+    LoyaltyAccount:
+      type: object
+      properties:
+        accountId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        balance: { type: integer }
+        lifetimePoints: { type: integer }
+        tier: { type: string, enum: [SILVER, GOLD, PLATINUM] }
+        tierSince: { type: string, format: date-time }
+        softLandingUntil: { type: string, format: date-time, nullable: true }
+        rollingSpend12m: { type: number }
+        nextTier: { type: string, nullable: true }
+        spendToNextTier: { type: number }
+        earnRate: { type: number }
+        pointValue: { type: number }
+        pointMultiplier: { type: number }
+        maxRedeemPercent: { type: number }
+        minRedeemPoints: { type: integer }
+        expiryMonths: { type: integer }
+        benefits:
+          type: object
+          properties:
+            tier: { type: string }
+            birthdayBonusPoints: { type: integer }
+            birthdayAvailable: { type: boolean }
+            priorityBooking: { type: boolean }
+            lateReschedulesPerMonth: { type: integer }
+            lateReschedulesRemaining: { type: integer }
+            freeAddonsPerQuarter: { type: integer }
+            freeAddonsRemaining: { type: integer }
+            maxRedeemPercent: { type: number }
+            pointMultiplier: { type: number }
+            nextTier: { type: string, nullable: true }
+            spendToNextTier: { type: number }
+
+    LoyaltyConfig:
+      type: object
+      properties:
+        earnRate: { type: number }
+        pointValue: { type: number }
+        minRedeemPoints: { type: integer }
+        expiryMonths: { type: integer }
+        welcomeBonusPoints: { type: integer }
+        referralBonusPoints: { type: integer }
+        happyHourMultiplier: { type: number }
+        happyHourDays: { type: string }
+        silverMinSpend: { type: number }
+        goldMinSpend: { type: number }
+        platinumMinSpend: { type: number }
+        silverMultiplier: { type: number }
+        goldMultiplier: { type: number }
+        platinumMultiplier: { type: number }
+        silverMaxRedeemPercent: { type: number }
+        goldMaxRedeemPercent: { type: number }
+        platinumMaxRedeemPercent: { type: number }
+        silverBirthdayBonus: { type: integer }
+        goldBirthdayBonus: { type: integer }
+        platinumBirthdayBonus: { type: integer }
+        goldPriorityBooking: { type: boolean }
+        platinumPriorityBooking: { type: boolean }
+        goldLateReschedulesPerMonth: { type: integer }
+        platinumLateReschedulesPerMonth: { type: integer }
+        platinumFreeAddonsPerQuarter: { type: integer }
+        softLandingMonths: { type: integer }
+
+    Voucher:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        description: { type: string }
+        type: { type: string, enum: [PERCENT, FIXED] }
+        value: { type: number }
+        minSpend: { type: number }
+        maxUses: { type: integer, nullable: true }
+        usedCount: { type: integer }
+        perCustomerLimit: { type: integer, nullable: true }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        stackingAllowed: { type: boolean }
+        active: { type: boolean }
+        currentlyUsable: { type: boolean }

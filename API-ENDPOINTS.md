@@ -11,8 +11,9 @@
   (có thể đổi qua property `app.cors.allowed-origins`).
 - **Auth:** gửi header `Authorization: Bearer <token>` cho mọi endpoint (trừ đăng nhập/đăng ký,
   GET `/services`, GET `/availability`, GET `/bookings/availability`, POST `/bookings`,
-  POST `/bookings/lookup`, POST `/bookings/lookup/verify`, POST `/waitlist` và
-  DELETE `/waitlist/:id?phone=...` — các endpoint này public).
+  POST `/bookings/lookup`, POST `/bookings/lookup/verify`, POST `/waitlist`,
+  DELETE `/waitlist/:id?phone=...`, GET `/reviews`, GET `/reviews/{id}`,
+  GET `/reviews/staff/{staffId}` — các endpoint này public).
 - **401** (token thiếu/hết hạn/logout) → frontend tự xóa token, về `/auth`.
 - **403** (đã đăng nhập nhưng không đủ quyền — ví dụ gọi endpoint admin bằng token client).
 - **Vai trò (S1):** `USER` (khách), `NAIL_TECH` (thợ — chỉ lịch của mình),
@@ -676,6 +677,217 @@ implementation mới mà không đổi service.
 
 Đổi cấu hình chỉ ảnh hưởng hoá đơn mới; hoá đơn cũ giữ snapshot thuế.
 
+## 10. Loyalty / QR / Voucher / Review / Referral (Sprint 4)
+
+> Điểm là số nguyên; tiền là số (EUR). Mọi endpoint yêu cầu đăng nhập trừ khi ghi
+> `public`. Response vẫn bọc envelope `{code, message, data}`; endpoint tạo mới trả
+> HTTP `200` với `$.code = 201`. Lỗi trả `errorCode` + HTTP status tương ứng.
+
+### Checkout có voucher / điểm
+
+`POST /invoices/checkout` nhận thêm hai field tuỳ chọn (contract cũ không đổi):
+
+```json
+{
+  "bookingId": 42,
+  "serviceDate": "2026-11-19",
+  "items": [ { "description": "Maniküre", "unitPriceGross": 100.00, "quantity": 1 } ],
+  "voucherCode": "WELCOME10",
+  "redeemPoints": 100,
+  "payments": [ { "method": "CARD", "amount": 90.00 } ]
+}
+```
+
+Thứ tự áp dụng: **voucher → điểm → cọc**; tip không chịu VAT và không cộng điểm;
+điểm được cộng trên net service sau giảm giá (không gồm tip/VAT/voucher).
+
+Response hoá đơn có thêm snapshot loyalty:
+
+```json
+{
+  "loyaltyCustomerId": "uuid-khach",
+  "loyaltyTier": "SILVER",
+  "voucherCode": "WELCOME10",
+  "voucherDiscount": 10.00,
+  "pointsRedeemed": 100,
+  "pointsDiscount": 5.00,
+  "pointsEarned": 9,
+  "pointsReversed": 0,
+  "redeemRestored": 0
+}
+```
+
+| errorCode | HTTP | Khi nào |
+|---|---|---|
+| `LOYALTY_REDEEM_EXCEEDS_CAP` | 400 | số điểm đổi vượt % cap của hạng / vượt số dư |
+| `LOYALTY_MIN_REDEEM` | 400 | đổi dưới mức tối thiểu (10 điểm) |
+| `VOUCHER_NOT_FOUND` | 404 | mã không tồn tại |
+| `VOUCHER_EXPIRED` | 409 | voucher hết hạn (kể cả hết hạn giữa lúc checkout) |
+| `VOUCHER_USAGE_LIMIT` | 409 | hết lượt dùng / vượt giới hạn mỗi khách |
+| `VOUCHER_MIN_SPEND` | 400 | chưa đạt giá trị tối thiểu |
+| `VOUCHER_NOT_STACKABLE` | 400 | voucher không cho cộng với giảm giá thủ công |
+
+### Loyalty — khách hàng
+
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/loyalty/me` | USER | ví điểm + hạng + quyền lợi |
+| GET | `/loyalty/me/transactions?page=&size=` | USER | ledger điểm |
+| GET | `/loyalty/me/benefits` | USER | quyền lợi hạng còn lại trong kỳ |
+| POST | `/loyalty/me/birthday` | USER | nhận thưởng sinh nhật (idempotent theo năm) |
+| GET | `/loyalty/me/qr` | USER | cấp QR tích điểm |
+
+```json
+// GET /loyalty/me → data
+{
+  "accountId": "uuid",
+  "customerId": "uuid",
+  "balance": 130,
+  "lifetimePoints": 130,
+  "tier": "GOLD",
+  "rollingSpend12m": 420.00,
+  "nextTier": "PLATINUM",
+  "spendToNextTier": 380.00,
+  "pointValue": 0.05,
+  "maxRedeemPercent": 15.00,
+  "expiryMonths": 12,
+  "benefits": {
+    "birthdayBonusPoints": 50,
+    "birthdayAvailable": true,
+    "lateReschedulesRemaining": 1,
+    "freeAddonsRemaining": 0
+  }
+}
+```
+
+```json
+// GET /loyalty/me/qr → data
+{
+  "token": "base64url-32-bytes",
+  "customerId": "uuid",
+  "expiresAt": "2026-12-01T18:35:00"
+}
+```
+
+QR lưu **SHA-256** trong DB, TTL **5 phút**, dùng **1 lần**. Token chỉ hiển thị một lần.
+
+### Loyalty — lễ tân / quản lý
+
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| POST | `/loyalty/scan` | ADMIN/MANAGER/RECEPTIONIST | scan QR gắn booking, cộng điểm |
+| GET | `/loyalty/customers/{customerId}` | ADMIN/MANAGER/RECEPTIONIST | ví điểm của khách |
+| POST | `/loyalty/customers/{customerId}/redeem-preview` | ADMIN/MANAGER/RECEPTIONIST | xem trước điểm đổi được (không trừ) |
+| POST | `/loyalty/customers/{customerId}/benefits/free-addon` | ADMIN/MANAGER/RECEPTIONIST | tiêu 1 free add-on (Platinum) |
+| GET | `/loyalty/accounts?page=&size=` | ADMIN/MANAGER | danh sách ví điểm |
+| GET | `/loyalty/liability` | ADMIN/MANAGER | nợ điểm phải trả |
+| GET | `/loyalty/config` | ADMIN/MANAGER | cấu hình hiện hành |
+| GET | `/loyalty/config/history` | ADMIN | lịch sử cấu hình |
+| PUT | `/loyalty/config` | ADMIN | tạo cấu hình mới (không cần deploy) |
+| POST | `/loyalty/admin/expire` | ADMIN/MANAGER | chạy job hết hạn điểm |
+| POST | `/loyalty/admin/tier-refresh` | ADMIN | xét lại hạng toàn bộ khách |
+| POST | `/loyalty/admin/birthday-run` | ADMIN | tặng sinh nhật cho khách trong tháng |
+
+```json
+// POST /loyalty/scan
+{ "qrToken": "base64url-32-bytes", "bookingId": 42 }
+```
+
+```json
+// response → data
+{
+  "bookingId": 42,
+  "customerId": "uuid",
+  "pointsEarned": 10,
+  "balance": 140,
+  "tier": "GOLD",
+  "alreadyApplied": false,
+  "appliedAt": "2026-12-01T18:32:10"
+}
+```
+
+Scan **idempotent theo `bookingId`**: scan lại cùng booking trả `alreadyApplied=true`
+và không cộng thêm điểm. QR hết hạn / đã dùng / booking chưa có hoá đơn → `409`.
+
+### Voucher — `/vouchers`
+
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| POST | `/vouchers` | ADMIN/MANAGER | tạo voucher (envelope `code=201`) |
+| GET | `/vouchers?active=&code=&page=&size=` | ADMIN/MANAGER/RECEPTIONIST | danh sách |
+| GET | `/vouchers/{id}` | ADMIN/MANAGER/RECEPTIONIST | chi tiết |
+| PUT | `/vouchers/{id}` | ADMIN/MANAGER | cập nhật |
+| DELETE | `/vouchers/{id}` | ADMIN/MANAGER | ngừng voucher (soft delete) |
+| GET | `/vouchers/{id}/redemptions?page=&size=` | ADMIN/MANAGER | lịch sử dùng |
+| POST | `/vouchers/validate` | ADMIN/MANAGER/RECEPTIONIST | kiểm tra, **không** tiêu lượt |
+
+```json
+// POST /vouchers
+{
+  "code": "WELCOME10",
+  "description": "10% cho khách mới",
+  "type": "PERCENT",
+  "value": 10.00,
+  "minSpend": 20.00,
+  "maxUses": 100,
+  "perCustomerLimit": 1,
+  "startAt": "2026-12-01T00:00:00",
+  "endAt": "2026-12-31T23:59:59",
+  "stackingAllowed": false,
+  "active": true
+}
+```
+
+`type` = `PERCENT` | `FIXED`. `stackingAllowed=false` chặn giảm giá thủ công khi dùng
+voucher. Mỗi checkout chỉ dùng **1 voucher**; unique `(voucher_id, booking_id)`.
+
+### Review — `/reviews`
+
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| POST | `/reviews` | USER | tạo review cho booking `COMPLETED` (envelope `code=201`) |
+| GET | `/reviews?status=&staffId=&page=&size=` | public | review, mặc định `APPROVED` |
+| GET | `/reviews/{id}` | public | chi tiết review |
+| GET | `/reviews/my` | USER | review của tôi |
+| GET | `/reviews/booking/{bookingId}/eligibility` | USER | booking có được review không |
+| GET | `/reviews/staff/{staffId}?page=&size=` | public | review APPROVED của thợ |
+| POST | `/reviews/{id}/moderate` | ADMIN/MANAGER | duyệt / từ chối |
+| POST | `/reviews/{id}/reply` | ADMIN/MANAGER | trả lời review đã duyệt |
+
+```json
+// POST /reviews
+{ "bookingId": 42, "rating": 5, "content": "Super Service!" }
+```
+
+```json
+// POST /reviews/{id}/moderate
+{ "status": "APPROVED", "note": "OK" }
+```
+
+Chỉ booking `COMPLETED` của chính khách, **1 review/booking** (unique `booking_id`).
+Moderation `PENDING → APPROVED | REJECTED`; chỉ `APPROVED` hiển thị công khai.
+Lỗi: `REVIEW_BOOKING_NOT_COMPLETED` (409), `REVIEW_ALREADY_EXISTS` (409),
+`REVIEW_NOT_PENDING` (409).
+
+### Referral — `/referrals`
+
+| Method | Path | Role | Mô tả |
+|---|---|---|---|
+| GET | `/referrals/my-code` | USER | mã giới thiệu của tôi (tạo nếu chưa có) |
+| GET | `/referrals/my` | USER | các referral tôi đã tạo |
+| POST | `/referrals/redeem` | USER | nhập mã của người khác |
+| GET | `/referrals?page=&size=` | ADMIN/MANAGER | danh sách |
+| GET | `/referrals/{id}` | ADMIN/MANAGER | chi tiết |
+
+```json
+// POST /referrals/redeem
+{ "code": "REF-A1B2C3" }
+```
+
+Chống self-referral (`REFERRAL_SELF`, 400), 1 lần/khách, mã đã dùng → `409`.
+Thưởng **50 điểm mỗi phía** sau dịch vụ đầu tiên của người được giới thiệu
+(idempotent theo `referralId`). Welcome bonus **20 điểm** khi mở ví lần đầu.
+
 ## Endpoint cũ
 
 - `POST /auth/introspect|refresh|logout` — vẫn dùng được.
@@ -690,7 +902,7 @@ implementation mới mà không đổi service.
 ## Chạy thử
 
 ```bash
-docker compose up --build     # Flyway V1+V2+V3+V4 tự migrate; MySQL có healthcheck
+docker compose up --build     # Flyway V1..V5 tự migrate; MySQL có healthcheck
 # hoặc local: ./mvnw spring-boot:run (cần MySQL + biến JWT_SECRET_KEY)
 # login nhanh:
 curl -X POST http://localhost:8080/auth/login -H "Content-Type: application/json" \

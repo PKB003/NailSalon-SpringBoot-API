@@ -44,6 +44,7 @@ public class SecurityConfig {
     /** Endpoint cho phép GET không cần token (trang Booking có thể xem trước khi đăng nhập) */
     private final String[] PUBLIC_GET_ENDPOINTS = {
             "/services", "/availability", "/bookings/availability",
+            "/reviews", "/reviews/staff/**",
             "/actuator/health", "/actuator/health/**",
             "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
     };
