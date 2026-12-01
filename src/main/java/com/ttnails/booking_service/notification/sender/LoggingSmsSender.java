@@ -3,10 +3,17 @@ package com.ttnails.booking_service.notification.sender;
 import com.ttnails.booking_service.notification.model.NotificationChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** Adapter SMS MVP (Twilio/Zalo thay sau). Không log nội dung đầy đủ ở INFO. */
+/**
+ * Adapter SMS mặc định (dev/MVP): chỉ log, không log nội dung đầy đủ ở INFO.
+ * Bật SMS thật bằng {@code NOTIFICATION_SMS_PROVIDER=TWILIO} (bean
+ * {@link TwilioSmsSender}).
+ */
 @Component
+@ConditionalOnProperty(name = "app.notification.sms-provider", havingValue = "LOG",
+        matchIfMissing = true)
 public class LoggingSmsSender implements NotificationSender {
 
     private static final Logger log = LoggerFactory.getLogger(LoggingSmsSender.class);

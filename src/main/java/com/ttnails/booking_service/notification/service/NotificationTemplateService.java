@@ -31,7 +31,11 @@ public class NotificationTemplateService {
     public record RenderedTemplate(String subject, String body, String locale, String channel) {
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Không đánh dấu {@code @Transactional} để exception "thiếu template" không làm
+     * rollback-only transaction nghiệp vụ gọi nó. Các truy vấn repository vẫn chạy
+     * trong transaction hiện có (hoặc transaction read-only riêng của repository).
+     */
     public RenderedTemplate render(String code, String locale, String channel,
                                    Map<String, String> variables) {
         String requested = normalize(locale);

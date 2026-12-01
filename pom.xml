@@ -93,6 +93,22 @@
 			<version>1.18.36</version>
 			<scope>provided</scope>
 		</dependency>
+		<!--
+		  Sprint 5: gửi email thật qua SMTP (S5-02). Dùng bundle Angus "all" vì
+		  spring-boot-starter-mail 3.2.2 không có sẵn trong cache offline.
+		  Mặc định provider=LOG; bật SMTP bằng NOTIFICATION_EMAIL_PROVIDER=SMTP.
+		-->
+		<dependency>
+			<groupId>org.eclipse.angus</groupId>
+			<artifactId>jakarta.mail</artifactId>
+			<version>2.0.4</version>
+		</dependency>
+		<dependency>
+			<groupId>org.eclipse.angus</groupId>
+			<artifactId>angus-activation</artifactId>
+			<version>2.0.1</version>
+			<scope>runtime</scope>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>

@@ -1013,6 +1013,11 @@ Field cũ giữ nguyên: `todayBookings`, `monthlyRevenue`, `totalCustomers`, `t
 | POST | `/notifications/{id}/resend` | ADMIN/MANAGER | reset về `PENDING`, attempts = 0 |
 | POST | `/notifications/process` | ADMIN/MANAGER | chạy worker gửi ngay |
 
+> Kênh gửi chọn bằng biến môi trường, không cần đổi API:
+> `NOTIFICATION_EMAIL_PROVIDER=LOG|SMTP`, `NOTIFICATION_SMS_PROVIDER=LOG|TWILIO`.
+> Mặc định `LOG` (không gọi dịch vụ ngoài). Chi tiết cấu hình:
+> [`docs/sprint5/handover-frontend.md`](docs/sprint5/handover-frontend.md) mục 6.
+
 ```json
 // GET /notifications?status=PENDING
 {

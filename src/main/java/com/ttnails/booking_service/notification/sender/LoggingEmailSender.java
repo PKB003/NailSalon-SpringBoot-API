@@ -3,13 +3,16 @@ package com.ttnails.booking_service.notification.sender;
 import com.ttnails.booking_service.notification.model.NotificationChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * Adapter email MVP: ghi log + delivery status. Thay bằng SMTP/SES bằng cách thêm
- * một {@link NotificationSender} channel EMAIL khác (bean mới) mà không đổi worker.
+ * Adapter email mặc định (dev/MVP): ghi log, không gửi ra ngoài. Bật email thật
+ * bằng {@code NOTIFICATION_EMAIL_PROVIDER=SMTP} (bean {@link SmtpEmailSender}).
  */
 @Component
+@ConditionalOnProperty(name = "app.notification.email-provider", havingValue = "LOG",
+        matchIfMissing = true)
 public class LoggingEmailSender implements NotificationSender {
 
     private static final Logger log = LoggerFactory.getLogger(LoggingEmailSender.class);

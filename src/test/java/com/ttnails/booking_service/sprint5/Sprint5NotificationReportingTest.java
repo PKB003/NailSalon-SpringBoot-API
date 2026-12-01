@@ -15,6 +15,7 @@ import com.ttnails.booking_service.notification.model.NotificationChannel;
 import com.ttnails.booking_service.notification.model.NotificationEvent;
 import com.ttnails.booking_service.notification.model.NotificationStatus;
 import com.ttnails.booking_service.notification.repository.NotificationOutboxRepository;
+import com.ttnails.booking_service.notification.repository.NotificationTemplateRepository;
 import com.ttnails.booking_service.notification.sender.NotificationMessage;
 import com.ttnails.booking_service.notification.sender.NotificationSender;
 import com.ttnails.booking_service.notification.service.NotificationOutboxService;
@@ -79,6 +80,7 @@ class Sprint5NotificationReportingTest {
     @Autowired InvoiceLineRepository invoiceLineRepository;
 
     @Autowired NotificationOutboxRepository outboxRepository;
+    @Autowired NotificationTemplateRepository templateRepository;
     @Autowired NotificationOutboxService outboxService;
     @Autowired NotificationTemplateService templateService;
     @Autowired NotificationReminderService reminderService;
@@ -124,6 +126,37 @@ class Sprint5NotificationReportingTest {
         // Kênh SMS cũng được enqueue (có phone).
         assertThat(outboxRepository.existsByReferenceKey(
                 "BOOKING:" + bookingId + ":CREATED:SMS")).isTrue();
+    }
+
+    /**
+     * Regression: template thiếu/không cấu hình chỉ được làm mất notification,
+     * KHÔNG được kéo theo transaction booking (tránh UnexpectedRollbackException).
+     */
+    @Test
+    void missingTemplateDoesNotBreakBookingCreation() throws Exception {
+        templateRepository.deleteAll();
+        templateRepository.flush();
+        try {
+            LocalDate date = TestSupport.workdayAfter(1);
+            String body = "{\"name\":\"S5 NoTemplate\",\"phone\":\"0151"
+                    + Math.abs(UUID.randomUUID().hashCode() % 10_000_000)
+                    + "\",\"email\":\"s5.notemplate." + UUID.randomUUID() + "@test.de\","
+                    + "\"serviceId\":" + service.getId() + ",\"date\":\"" + date + "\",\"time\":\"16:30\"}";
+
+            MvcResult result = mockMvc.perform(post("/bookings")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(201))
+                    .andReturn();
+            long bookingId = body(result).get("data").get("id").asLong();
+
+            assertThat(bookingRepository.findById(bookingId)).isPresent();
+            assertThat(outboxRepository.existsByReferenceKey(
+                    "BOOKING:" + bookingId + ":CREATED:EMAIL")).isFalse();
+        } finally {
+            templateService.seedDefaults();
+        }
     }
 
     @Test

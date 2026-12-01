@@ -88,12 +88,14 @@ Trên Windows PowerShell dùng `$env:JWT_SECRET_KEY="..."` thay cho `export`.
     voucher % + redemption, voucher hết hạn → 409, review chỉ booking `COMPLETED` +
     1 review/booking + moderation, referral self → 400 + thưởng 2 phía, expiry FIFO.
 - **Sprint 5:**
-  - `Sprint5NotificationReportingTest` (17) — outbox ghi cùng transaction booking,
+  - `Sprint5NotificationReportingTest` (18) — outbox ghi cùng transaction booking,
     idempotent theo `reference_key`, gửi thành công → `SENT`, retry backoff → `RETRY` → `DEAD`,
     resend reset trạng thái; template fallback locale; reminder 24h/2h chỉ enqueue 1 lần;
-    revenue theo ngày/thợ/dịch vụ + filter chi nhánh; occupancy, no-show, retention;
-    CSV UTF-8 BOM + dấu `;`; dashboard filter + widget thuế; API chi nhánh public + timezone
-    riêng; danh sách outbox + resend.
+    **thiếu template không làm hỏng booking (regression cô lập transaction)**; revenue theo
+    ngày/thợ/dịch vụ + filter chi nhánh; occupancy, no-show, retention; CSV UTF-8 BOM + dấu `;`;
+    dashboard filter + widget thuế; API chi nhánh public + timezone riêng; danh sách outbox + resend.
+  - `NotificationSenderTest` (2) — `SmtpEmailSender` gửi tới SMTP server loopback;
+    `TwilioSmsSender` POST đúng form + Basic auth qua mock HTTP.
   - `FlywayMigrationTest` — chạy V1→V6 trên DB trống (H2 MODE=MySQL).
 - JaCoCo gate: instruction coverage ≥ 25% (S1 thực tế ~73%, line ~77%, branch ~52%).
   Mục tiêu dài hạn theo Plan §7.3: line ≥ 70%, branch ≥ 60%.
@@ -276,8 +278,10 @@ Backend hoàn thiện **2026-12-01**:
 - **S5-01** outbox ghi **cùng transaction** nghiệp vụ; `reference_key` unique là chốt
   idempotency; worker gửi async, retry **1/2/4/8/16 phút** (cap 60), hết `maxAttempts`
   (mặc định 5) → `DEAD`; admin xem danh sách + resend.
-- **S5-02** adapter email/SMS (MVP logging, thay SMTP/Twilio bằng bean mới); reminder
-  **24h/2h** quét cửa sổ ±60'/±30', dedup theo reference key; test dùng thời điểm tường minh.
+- **S5-02** adapter email/SMS chọn bằng env: mặc định `LOG` (không gọi dịch vụ ngoài),
+  bật `NOTIFICATION_EMAIL_PROVIDER=SMTP` / `NOTIFICATION_SMS_PROVIDER=TWILIO` là gửi thật;
+  reminder **24h/2h** quét cửa sổ ±60'/±30', dedup theo reference key; test dùng thời điểm
+  tường minh. Lỗi gửi chỉ retry/`DEAD`, không ảnh hưởng transaction nghiệp vụ.
 - **S5-03** reporting đọc snapshot hoá đơn/booking: doanh thu theo ngày/thợ/dịch vụ
   (net/VAT/gross/tip/discount/commission), occupancy, no-show, retention; export CSV
   UTF-8 BOM + dấu `;` mở trực tiếp bằng Excel Đức.
@@ -295,6 +299,7 @@ Contract cũ vẫn chạy: `POST /bookings`, `BookingResponse`, envelope HTTP 20
 Chi tiết endpoint + ví dụ JSON: [API-ENDPOINTS.md](API-ENDPOINTS.md).
 Rollback migration: [docs/db/rollback-V6.md](docs/db/rollback-V6.md).
 Trạng thái task Sprint 5: [docs/sprint5/README.md](docs/sprint5/README.md).
+Bàn giao frontend Sprint 5: [docs/sprint5/handover-frontend.md](docs/sprint5/handover-frontend.md).
 
 ## CI
 

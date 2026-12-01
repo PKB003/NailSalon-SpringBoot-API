@@ -41,4 +41,23 @@ public class NotificationProperties {
     private String defaultLocale = "de";
     private String fromEmail = "no-reply@ttnails.de";
     private String fromSms = "TTNails";
+
+    // ==================== S5-02 email provider ====================
+    /** {@code LOG} (mặc định, chỉ log) hoặc {@code SMTP}. */
+    private String emailProvider = "LOG";
+    private String smtpHost = "";
+    private int smtpPort = 587;
+    private String smtpUsername = "";
+    private String smtpPassword = "";
+    private boolean smtpAuth = true;
+    private boolean smtpStarttls = true;
+    private boolean smtpSsl = false;
+    private long smtpTimeoutMs = 10_000L;
+
+    // ==================== S5-02 SMS provider ====================
+    /** {@code LOG} (mặc định, chỉ log) hoặc {@code TWILIO}. */
+    private String smsProvider = "LOG";
+    private String twilioBaseUrl = "https://api.twilio.com";
+    private String twilioAccountSid = "";
+    private String twilioAuthToken = "";
 }

@@ -9,7 +9,7 @@
 | Task | Nội dung | Trạng thái |
 |---|---|---|
 | S5-01 | Outbox + worker + template versioned + retry exponential | Đã xong |
-| S5-02 | Email/SMS adapter + reminder 24h/2h (test clock) | Đã xong (adapter logging, sẵn sàng thay SMTP/Twilio) |
+| S5-02 | Email/SMS adapter + reminder 24h/2h (test clock) | Đã xong (`LOG` mặc định; bật `SMTP`/`TWILIO` bằng env) |
 | S5-03 | Reporting: doanh thu ngày/thợ/dịch vụ, occupancy, no-show, retention, VAT + CSV | Đã xong |
 | S5-04 | Dashboard filter ngày/chi nhánh + widget thuế | Đã xong backend (frontend ngoài repo) |
 | S5-05 | Multi-branch: `branch_id` xuyên suốt + timezone + API chi nhánh | Đã xong |
@@ -49,13 +49,24 @@ Chi tiết migrate/rollback: [`docs/db/rollback-V6.md`](../db/rollback-V6.md).
   - reminder 24h / 2h
   - points earned (sau checkout)
   - review request (khi booking completed hoặc sau checkout)
+- **Cô lập transaction:** `NotificationOutboxService.enqueue()` và
+  `NotificationTemplateService.render()` không đánh dấu `@Transactional`, nên exception
+  thiếu template/lỗi render không đánh dấu rollback-only transaction booking/invoice.
+  Regression test: `missingTemplateDoesNotBreakBookingCreation` (xoá toàn bộ template →
+  `POST /bookings` vẫn trả `code=201`).
 - `notification/service/NotificationReminderService` — quét cửa sổ ±60' quanh mốc 24h và
   ±30' quanh mốc 2h; dedup bằng reference key nên job lặp không gửi trùng. Nhận `now`
   tường minh để test dùng test clock.
 - `notification/service/NotificationWorker` — `@Scheduled` gửi outbox + quét reminder;
   tắt trong test bằng `app.notification.worker-enabled=false` / `reminder-enabled=false`.
-- Adapter MVP: `LoggingEmailSender`, `LoggingSmsSender` (mask recipient, log delivery status).
-  Thêm provider mới = thêm bean `NotificationSender` cùng channel, không sửa worker.
+- Adapter mặc định: `LoggingEmailSender`, `LoggingSmsSender` (mask recipient, log delivery status),
+  **không gọi dịch vụ ngoài**.
+- Adapter thật (S5-02), chọn bằng env, không sửa code:
+  - `NOTIFICATION_EMAIL_PROVIDER=SMTP` → `SmtpEmailSender` (cấu hình `NOTIFICATION_SMTP_*`).
+  - `NOTIFICATION_SMS_PROVIDER=TWILIO` → `TwilioSmsSender` (cấu hình `NOTIFICATION_TWILIO_*`,
+    dùng `RestClient` có sẵn, không thêm SDK).
+  - Lỗi gửi được ném ra để outbox retry/backoff; không ảnh hưởng transaction nghiệp vụ.
+- Thêm provider mới = thêm bean `NotificationSender` cùng channel, không sửa worker.
 
 Reference key:
 
@@ -112,28 +123,24 @@ Contract cũ vẫn chạy: `POST /bookings`, `BookingResponse`, envelope HTTP 20
 
 ## Cấu hình
 
-```properties
-app.notification.worker-enabled=true
-app.notification.worker-delay-ms=30000
-app.notification.reminder-enabled=true
-app.notification.reminder-delay-ms=300000
-app.notification.batch-size=20
-app.notification.max-attempts=5
-app.notification.initial-backoff-minutes=1
-app.notification.max-backoff-minutes=60
-app.notification.default-locale=de
-```
+Toàn bộ `app.notification.*` đã map ra biến môi trường (xem `.env.example` và bảng đầy đủ
+trong [`handover-frontend.md`](handover-frontend.md) mục 6):
 
-Tắt job nền khi test:
+| Nhóm | Biến chính | Mặc định |
+|---|---|---|
+| Worker | `NOTIFICATION_WORKER_ENABLED`, `NOTIFICATION_WORKER_DELAY_MS` | `true`, `30000` |
+| Reminder | `NOTIFICATION_REMINDER_ENABLED`, `NOTIFICATION_REMINDER_DELAY_MS` | `true`, `300000` |
+| Retry | `NOTIFICATION_BATCH_SIZE`, `NOTIFICATION_MAX_ATTEMPTS`, `NOTIFICATION_INITIAL_BACKOFF_MINUTES`, `NOTIFICATION_MAX_BACKOFF_MINUTES` | `20`, `5`, `1`, `60` |
+| Nội dung | `NOTIFICATION_DEFAULT_LOCALE`, `NOTIFICATION_FROM_EMAIL`, `NOTIFICATION_FROM_SMS` | `de`, `no-reply@ttnails.de`, `TTNails` |
+| Email | `NOTIFICATION_EMAIL_PROVIDER` (`LOG`/`SMTP`) + `NOTIFICATION_SMTP_*` | `LOG` |
+| SMS | `NOTIFICATION_SMS_PROVIDER` (`LOG`/`TWILIO`) + `NOTIFICATION_TWILIO_*` | `LOG` |
 
-```properties
-app.notification.worker-enabled=false
-app.notification.reminder-enabled=false
-```
+Tắt job nền khi test: `app.notification.worker-enabled=false`,
+`app.notification.reminder-enabled=false` (đã đặt trong `src/test/resources/application.properties`).
 
 ## Kiểm thử
 
-`Sprint5NotificationReportingTest` (17 test):
+`Sprint5NotificationReportingTest` (18 test):
 
 - outbox ghi cùng transaction booking, idempotent theo reference key, gửi thành công → `SENT`,
   retry có backoff → `RETRY` → `DEAD`, resend reset trạng thái.
@@ -143,14 +150,19 @@ app.notification.reminder-enabled=false
 - CSV BOM + dấu `;`; dashboard filter + widget thuế.
 - API chi nhánh public + timezone riêng (`Asia/Ho_Chi_Minh`), availability trả đúng timezone.
 - danh sách outbox admin + resend.
+- regression: xoá toàn bộ template → `POST /bookings` vẫn `code=201` (không rollback-only).
+
+`NotificationSenderTest` (2 test): `SmtpEmailSender` gửi tới SMTP server loopback;
+`TwilioSmsSender` POST đúng form + Basic auth qua mock HTTP.
 
 `FlywayMigrationTest` chạy thêm V6 trên DB trống (H2 MODE=MySQL).
 
-Toàn bộ: `.\mvnw verify` → **173 test, BUILD SUCCESS** (4 test concurrency skip khi không có Docker).
+Toàn bộ: `.\mvnw verify` → **176 test, BUILD SUCCESS** (4 test concurrency skip khi không có Docker).
 
 ## Việc còn lại / phụ thuộc
 
-- S5-02: cắm SMTP/SES + Twilio/Zalo SMS thật (hiện adapter logging).
+- S5-02: adapter `SMTP`/`TWILIO` đã sẵn sàng, bật bằng env; cần credential thật và test gửi
+  trên staging trước go-live. Zalo để Phase 3.
 - S5-04: frontend ghép dashboard filter + widget thuế.
 - S5-06: chạy k6 trên staging (script trong `perf/k6/`), ghi lại p95/error rate.
 - S5-07: UAT cuối + pentest nhẹ + go-live checklist; Steuerberater xác nhận DATEV/DSFinV-K.

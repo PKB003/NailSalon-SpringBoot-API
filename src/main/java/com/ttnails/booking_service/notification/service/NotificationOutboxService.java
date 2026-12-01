@@ -45,7 +45,12 @@ public class NotificationOutboxService {
         return outboxRepository.existsByReferenceKey(referenceKey);
     }
 
-    @Transactional
+    /**
+     * Không đánh dấu {@code @Transactional} để lỗi render/template không đánh dấu
+     * rollback-only transaction nghiệp vụ đang gọi (booking/invoice). Khi chạy trong
+     * transaction nghiệp vụ, {@code save} vẫn tham gia transaction đó (cùng commit);
+     * khi gọi độc lập, repository tự mở transaction riêng.
+     */
     public NotificationOutbox enqueue(NotificationRequest request) {
         if (request.referenceKey() != null && !request.referenceKey().isBlank()) {
             NotificationOutbox existing = outboxRepository.findByReferenceKey(request.referenceKey())
