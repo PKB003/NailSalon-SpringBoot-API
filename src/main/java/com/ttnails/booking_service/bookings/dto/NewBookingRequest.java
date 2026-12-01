@@ -24,6 +24,9 @@ public class NewBookingRequest {
     /** S1: thợ mong muốn; null = hệ thống tự chọn thợ ít việc nhất. */
     private Long staffId;
 
+    /** S5-05: chi nhánh (null = chi nhánh active đầu tiên, giữ tương thích cũ). */
+    private Long branchId;
+
     @NotBlank(message = "Date is required")
     @Pattern(regexp = "\\d{4}-\\d{2}-\\d{2}", message = "Date must have format yyyy-MM-dd")
     private String date;

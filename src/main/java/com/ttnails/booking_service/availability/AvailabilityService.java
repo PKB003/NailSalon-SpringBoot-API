@@ -108,6 +108,13 @@ public class AvailabilityService {
     /** GET /availability — serviceIds theo thứ tự khách chọn (1..3). */
     @Transactional(readOnly = true)
     public DayAvailability computeDay(LocalDate date, List<Long> serviceIds, Long requestedStaffId) {
+        return computeDay(date, serviceIds, requestedStaffId, null);
+    }
+
+    /** S5-05: như trên nhưng chỉ định chi nhánh; null = chi nhánh active đầu tiên. */
+    @Transactional(readOnly = true)
+    public DayAvailability computeDay(LocalDate date, List<Long> serviceIds,
+                                      Long requestedStaffId, Long branchId) {
         List<Long> ids = serviceIds == null ? List.of() : serviceIds.stream()
                 .filter(java.util.Objects::nonNull)
                 .distinct()
@@ -129,13 +136,13 @@ public class AvailabilityService {
             }
             ordered.add(service);
         }
-        return computeDayForServices(date, ordered, requestedStaffId);
+        return computeDayForServices(date, ordered, requestedStaffId, null, branchId);
     }
 
     /** Dùng nội bộ cho BookingService (đã resolve entity service). */
     @Transactional(readOnly = true)
     public DayAvailability computeDayForServices(LocalDate date, List<Service> services, Long requestedStaffId) {
-        return computeDayForServices(date, services, requestedStaffId, null);
+        return computeDayForServices(date, services, requestedStaffId, null, null);
     }
 
     /**
@@ -145,6 +152,14 @@ public class AvailabilityService {
     @Transactional(readOnly = true)
     public DayAvailability computeDayForServices(LocalDate date, List<Service> services,
                                                  Long requestedStaffId, Long excludeBookingId) {
+        return computeDayForServices(date, services, requestedStaffId, excludeBookingId, null);
+    }
+
+    /** S5-05: chỉ định chi nhánh; null = chi nhánh active đầu tiên (tương thích cũ). */
+    @Transactional(readOnly = true)
+    public DayAvailability computeDayForServices(LocalDate date, List<Service> services,
+                                                 Long requestedStaffId, Long excludeBookingId,
+                                                 Long branchId) {
         if (services == null || services.isEmpty()) {
             throw new AppException(ErrorCode.INVALID_REQUEST);
         }
@@ -152,8 +167,7 @@ public class AvailabilityService {
             throw new AppException(ErrorCode.TOO_MANY_SERVICES);
         }
 
-        Branch branch = branchRepository.findFirstByActiveTrueOrderByIdAsc()
-                .orElseThrow(() -> new NotFoundException("No active branch configured"));
+        Branch branch = resolveBranch(branchId);
 
         List<Staff> staff = resolveStaff(branch, requestedStaffId);
         if (staff.isEmpty()) {
@@ -323,6 +337,19 @@ public class AvailabilityService {
                 .entrySet().stream()
                 .filter(e -> staffWithShift.contains(e.getKey()))
                 .anyMatch(e -> e.getValue().containsAll(serviceIds));
+    }
+
+    private Branch resolveBranch(Long branchId) {
+        if (branchId != null) {
+            Branch branch = branchRepository.findById(branchId)
+                    .orElseThrow(() -> new NotFoundException("Branch not found with id: " + branchId));
+            if (!branch.isActive()) {
+                throw new NotFoundException("Branch is not active with id: " + branchId);
+            }
+            return branch;
+        }
+        return branchRepository.findFirstByActiveTrueOrderByIdAsc()
+                .orElseThrow(() -> new NotFoundException("No active branch configured"));
     }
 
     private List<Staff> resolveStaff(Branch branch, Long requestedStaffId) {

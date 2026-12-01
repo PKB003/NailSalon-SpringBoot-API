@@ -40,7 +40,8 @@ public class AvailabilityController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) String date,
             @RequestParam(required = false) List<Long> serviceIds,
             @RequestParam(required = false) Long serviceId,
-            @RequestParam(required = false) Long staffId) {
+            @RequestParam(required = false) Long staffId,
+            @RequestParam(required = false) Long branchId) {
 
         LocalDate parsed;
         try {
@@ -61,7 +62,7 @@ public class AvailabilityController {
         }
 
         AvailabilityService.DayAvailability day =
-                availabilityService.computeDay(parsed, ids, staffId);
+                availabilityService.computeDay(parsed, ids, staffId, branchId);
         return ApiResponse.success(200, "Success", availabilityService.toResponse(day));
     }
 }

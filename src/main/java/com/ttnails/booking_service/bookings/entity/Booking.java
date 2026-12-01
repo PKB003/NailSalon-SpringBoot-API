@@ -1,6 +1,7 @@
 package com.ttnails.booking_service.bookings.entity;
 
 import com.ttnails.booking_service.staff.entity.Staff;
+import com.ttnails.booking_service.staff.entity.Branch;
 import com.ttnails.booking_service.users.entity.User;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -47,6 +48,11 @@ public class Booking {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "staff_id")
     private Staff staff;
+
+    /** Chi nhánh xử lý booking (S5-05). Legacy có thể null; backfill từ staff.branch_id. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "branch_id")
+    private Branch branch;
 
     @Column(name = "start_at")
     private LocalDateTime startAt;

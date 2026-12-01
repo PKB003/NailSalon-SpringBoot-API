@@ -25,6 +25,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID>, JpaSpec
 
     List<Invoice> findByIssuedAtBetweenOrderByIssuedAtAsc(LocalDateTime from, LocalDateTime to);
 
+    List<Invoice> findByBranchIdAndIssuedAtBetweenOrderByIssuedAtAsc(
+            Long branchId, LocalDateTime from, LocalDateTime to);
+
     List<Invoice> findByStatusInAndIssuedAtBetweenOrderByIssuedAtAsc(
             List<String> statuses, LocalDateTime from, LocalDateTime to);
 

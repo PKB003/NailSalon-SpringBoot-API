@@ -13,6 +13,8 @@ public interface TipAllocationRepository extends JpaRepository<TipAllocation, UU
 
     List<TipAllocation> findByInvoiceIdOrderByCreatedAtAsc(UUID invoiceId);
 
+    List<TipAllocation> findByInvoiceIdInOrderByCreatedAtAsc(List<UUID> invoiceIds);
+
     List<TipAllocation> findByStatusAndStaffId(String status, Long staffId);
 
     @Query("""

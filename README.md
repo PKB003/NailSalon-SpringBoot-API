@@ -21,7 +21,8 @@ docker compose up --build
 - MySQL có healthcheck; app chỉ start khi MySQL healthy.
 - Flyway tự chạy `V1__init.sql` + `V2__sprint1_staff_availability.sql` +
   `V3__sprint2_booking_v2.sql` + `V4__sprint3_billing_tax_tse.sql` +
-  `V5__sprint4_loyalty_voucher_review.sql` trước khi Hibernate
+  `V5__sprint4_loyalty_voucher_review.sql` +
+  `V6__sprint5_notification_reporting_branch.sql` trước khi Hibernate
   khởi động (`ddl-auto=none`).
 - Lần chạy đầu seed: admin, 6 dịch vụ mẫu, 1 chi nhánh `Europe/Berlin`, 3 thợ
   (Minh/Linh/Hoa) + kỹ năng + ca 09:00–18:00 Mon–Sat trong 14 ngày, `tax_config` (§19),
@@ -86,7 +87,14 @@ Trên Windows PowerShell dùng `$env:JWT_SECRET_KEY="..."` thay cho `export`.
     theo tỷ lệ, tier rolling 12 tháng + `tier_history`, benefit đổi lịch muộn giới hạn/tháng,
     voucher % + redemption, voucher hết hạn → 409, review chỉ booking `COMPLETED` +
     1 review/booking + moderation, referral self → 400 + thưởng 2 phía, expiry FIFO.
-  - `FlywayMigrationTest` — chạy V1→V5 trên DB trống (H2 MODE=MySQL).
+- **Sprint 5:**
+  - `Sprint5NotificationReportingTest` (17) — outbox ghi cùng transaction booking,
+    idempotent theo `reference_key`, gửi thành công → `SENT`, retry backoff → `RETRY` → `DEAD`,
+    resend reset trạng thái; template fallback locale; reminder 24h/2h chỉ enqueue 1 lần;
+    revenue theo ngày/thợ/dịch vụ + filter chi nhánh; occupancy, no-show, retention;
+    CSV UTF-8 BOM + dấu `;`; dashboard filter + widget thuế; API chi nhánh public + timezone
+    riêng; danh sách outbox + resend.
+  - `FlywayMigrationTest` — chạy V1→V6 trên DB trống (H2 MODE=MySQL).
 - JaCoCo gate: instruction coverage ≥ 25% (S1 thực tế ~73%, line ~77%, branch ~52%).
   Mục tiêu dài hạn theo Plan §7.3: line ≥ 70%, branch ≥ 60%.
 
@@ -142,11 +150,14 @@ secret thật override bằng env. Không commit `.env`.
 - [Flyway migrate & rollback V3 (Sprint 2)](docs/db/rollback-V3.md)
 - [Flyway migrate & rollback V4 (Sprint 3)](docs/db/rollback-V4.md)
 - [Flyway migrate & rollback V5 (Sprint 4)](docs/db/rollback-V5.md)
+- [Flyway migrate & rollback V6 (Sprint 5)](docs/db/rollback-V6.md)
 - [Ghi chú Sprint 2 cho frontend (S2-10)](docs/sprint2-frontend-notes.md)
 - [fiskaly SIGN DE — sandbox & tích hợp](docs/tse/fiskaly-setup.md)
 - [Thiết kế TSE — fiskaly SIGN DE (S3)](docs/tse/tse-design.md)
 - [Sprint 3 — trạng thái & thứ tự triển khai](docs/sprint3/README.md)
 - [Sprint 4 — loyalty, QR, voucher, review, referral](docs/sprint4/README.md)
+- [Sprint 5 — notification outbox, reporting, multi-branch](docs/sprint5/README.md)
+- [k6 load test (S5-06)](perf/k6/README.md)
 - [Plan.md](Plan.md) — phân tích, kiến trúc, roadmap, test strategy, runbook thuế/TSE.
 
 ## Sprint 1 — Staff & Availability Engine
@@ -255,6 +266,35 @@ sau 12 tháng theo FIFO (job 03:20 hằng ngày + `POST /loyalty/admin/expire`).
 Chi tiết endpoint + ví dụ JSON: [API-ENDPOINTS.md](API-ENDPOINTS.md).
 Rollback migration: [docs/db/rollback-V5.md](docs/db/rollback-V5.md).
 Trạng thái task Sprint 4: [docs/sprint4/README.md](docs/sprint4/README.md).
+
+## Sprint 5 — Notification, Reporting & Multi-branch readiness
+
+Backend hoàn thiện **2026-12-01**:
+
+- **Schema V6:** `notification_template`, `notification_outbox`; thêm `booking.branch_id`
+  (nullable) + FK/index + backfill từ `staff.branch_id`.
+- **S5-01** outbox ghi **cùng transaction** nghiệp vụ; `reference_key` unique là chốt
+  idempotency; worker gửi async, retry **1/2/4/8/16 phút** (cap 60), hết `maxAttempts`
+  (mặc định 5) → `DEAD`; admin xem danh sách + resend.
+- **S5-02** adapter email/SMS (MVP logging, thay SMTP/Twilio bằng bean mới); reminder
+  **24h/2h** quét cửa sổ ±60'/±30', dedup theo reference key; test dùng thời điểm tường minh.
+- **S5-03** reporting đọc snapshot hoá đơn/booking: doanh thu theo ngày/thợ/dịch vụ
+  (net/VAT/gross/tip/discount/commission), occupancy, no-show, retention; export CSV
+  UTF-8 BOM + dấu `;` mở trực tiếp bằng Excel Đức.
+- **S5-04** `GET /stats/dashboard` giữ field cũ, thêm filter `from`/`to`/`branchId`,
+  doanh thu kỳ, occupancy/no-show/retention và widget thuế (`tax`).
+- **S5-05** `branch_id` xuyên suốt booking/availability/reporting; API chi nhánh public
+  (`GET /branches`) + ADMIN (`POST/PUT`); availability nhận `branchId`, tính theo timezone
+  của chi nhánh; booking legacy `branch_id NULL` fallback qua `staff.branch_id`.
+- **S5-06** script k6 cho availability 100 RPS và checkout 30 RPS trong `perf/k6/`.
+- **S5-07** UAT cuối + pentest nhẹ + go-live checklist — một phần ngoài repo backend.
+
+Contract cũ vẫn chạy: `POST /bookings`, `BookingResponse`, envelope HTTP 200 + `$.code`,
+`/reports/vat|commission`, `/stats/dashboard` (field cũ giữ nguyên).
+
+Chi tiết endpoint + ví dụ JSON: [API-ENDPOINTS.md](API-ENDPOINTS.md).
+Rollback migration: [docs/db/rollback-V6.md](docs/db/rollback-V6.md).
+Trạng thái task Sprint 5: [docs/sprint5/README.md](docs/sprint5/README.md).
 
 ## CI
 

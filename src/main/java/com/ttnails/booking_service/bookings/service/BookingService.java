@@ -112,6 +112,7 @@ public class BookingService {
     private final BookingPolicyProperties policyProperties;
     private final ObjectMapper objectMapper;
     private final com.ttnails.booking_service.loyalty.service.BenefitService benefitService;
+    private final com.ttnails.booking_service.notification.service.NotificationService notificationService;
 
     public BookingService(BookingRepository bookingRepository,
                           BookingItemRepository bookingItemRepository,
@@ -131,7 +132,8 @@ public class BookingService {
                           WaitlistService waitlistService,
                           BookingPolicyProperties policyProperties,
                           ObjectMapper objectMapper,
-                          com.ttnails.booking_service.loyalty.service.BenefitService benefitService) {
+                          com.ttnails.booking_service.loyalty.service.BenefitService benefitService,
+                          com.ttnails.booking_service.notification.service.NotificationService notificationService) {
         this.bookingRepository = bookingRepository;
         this.bookingItemRepository = bookingItemRepository;
         this.historyRepository = historyRepository;
@@ -151,6 +153,7 @@ public class BookingService {
         this.policyProperties = policyProperties;
         this.objectMapper = objectMapper;
         this.benefitService = benefitService;
+        this.notificationService = notificationService;
     }
 
     // ==================== Tạo booking (S1-05 + S2-01/05/07) ====================
@@ -186,10 +189,11 @@ public class BookingService {
         booking.setConfirmationCode(nextConfirmationCode());
 
         List<BookingItem> items = assignAndPersist(booking, services, start,
-                request.getStaffId(), null);
+                request.getStaffId(), null, request.getBranchId());
 
         recordHistory(booking, null, BookingStatus.CONFIRMED, jwt, "Termin erstellt");
         audit("BOOKING_CREATE", booking, null, snapshot(booking), null);
+        notificationService.bookingCreated(booking);
         return bookingMapper.toResponse(booking, items);
     }
 
@@ -201,7 +205,7 @@ public class BookingService {
      */
     private List<BookingItem> assignAndPersist(Booking booking, List<Service> services,
                                                LocalDateTime start, Long requestedStaffId,
-                                               Long excludeBookingId) {
+                                               Long excludeBookingId, Long branchId) {
         if (services == null || services.isEmpty()) {
             throw new AppException(ErrorCode.INVALID_REQUEST);
         }
@@ -216,7 +220,8 @@ public class BookingService {
         validateWithinOpeningHours(start, totalDuration);
 
         AvailabilityService.DayAvailability day =
-                availabilityService.computeDayForServices(date, services, requestedStaffId, excludeBookingId);
+                availabilityService.computeDayForServices(date, services, requestedStaffId,
+                        excludeBookingId, branchId);
 
         List<Long> candidates = availabilityService.candidateStaffForSlot(day, start, requestedStaffId);
         if (candidates.isEmpty()) {
@@ -241,6 +246,7 @@ public class BookingService {
                 .findFirst().orElse("EUR");
 
         booking.setStaff(chosen);
+        booking.setBranch(chosen.getBranch());
         booking.setStartAt(start);
         booking.setEndAt(end);
         booking.setBufferEndAt(bufferEnd);
@@ -330,7 +336,7 @@ public class BookingService {
         booking.setPhone(request.getPhone());
         booking.setNote(request.getNote());
         booking.setStatus(BookingStatus.CONFIRMED);
-        assignAndPersist(booking, List.of(service), request.getPreferredDateAndTime(), null, null);
+        assignAndPersist(booking, List.of(service), request.getPreferredDateAndTime(), null, null, null);
         recordHistory(booking, null, BookingStatus.CONFIRMED, null, "Termin erstellt (legacy)");
         return new BookingDTO(booking);
     }
@@ -350,7 +356,7 @@ public class BookingService {
         booking.setNote(request.getNote());
         booking.setUser(user);
         booking.setStatus(BookingStatus.CONFIRMED);
-        assignAndPersist(booking, List.of(service), request.getPreferredDateAndTime(), null, null);
+        assignAndPersist(booking, List.of(service), request.getPreferredDateAndTime(), null, null, null);
         recordHistory(booking, null, BookingStatus.CONFIRMED, jwt, "Termin erstellt");
         return new BookingDTO(booking);
     }
@@ -385,7 +391,8 @@ public class BookingService {
         if (booking.getStatus() == null) {
             booking.setStatus(BookingStatus.CONFIRMED);
         }
-        assignAndPersist(booking, List.of(service), newStart, staffId, booking.getId());
+        assignAndPersist(booking, List.of(service), newStart, staffId, booking.getId(),
+                booking.getBranch() != null ? booking.getBranch().getId() : null);
     }
 
     private Service resolveServiceByName(String name) {
@@ -577,6 +584,7 @@ public class BookingService {
         audit("BOOKING_CANCEL", booking, before, snapshot(booking), reason);
         notifyWaitlistSafely(booking.getStartAt() != null ? booking.getStartAt().toLocalDate() : null,
                 currentServiceIds(booking));
+        notificationService.bookingCancelled(booking, reason);
 
         BookingResponse response = bookingMapper.toResponse(booking,
                 bookingItemRepository.findByBookingIdOrderByStartAtAsc(booking.getId()));
@@ -633,6 +641,13 @@ public class BookingService {
         }
         if (changed) {
             audit("BOOKING_STATUS_UPDATE", booking, before, snapshot(booking), request.getReason());
+        }
+        if (!target.equals(current)) {
+            if (BookingStatus.COMPLETED.equals(target)) {
+                notificationService.reviewRequest(booking);
+            } else if (BookingStatus.CONFIRMED.equals(target)) {
+                notificationService.bookingConfirmed(booking);
+            }
         }
         BookingResponse response = bookingMapper.toResponse(booking,
                 bookingItemRepository.findByBookingIdOrderByStartAtAsc(booking.getId()));
@@ -733,17 +748,19 @@ public class BookingService {
         List<Service> services = loadServices(serviceIds);
         Long staffId = request.getStaffId() != null ? request.getStaffId()
                 : booking.getStaff() != null ? booking.getStaff().getId() : null;
+        Long branchId = booking.getBranch() != null ? booking.getBranch().getId() : null;
 
         bookingItemRepository.deleteAll(bookingItemRepository.findByBookingIdOrderByStartAtAsc(booking.getId()));
         if (request.getNote() != null) {
             booking.setNote(request.getNote());
         }
-        assignAndPersist(booking, services, newStart, staffId, booking.getId());
+        assignAndPersist(booking, services, newStart, staffId, booking.getId(), branchId);
         booking = bookingRepository.saveAndFlush(booking);
         recordHistory(booking, current, current, jwt, "Umbuchung: " + request.getReason());
 
         audit("BOOKING_RESCHEDULE", booking, before, snapshot(booking), request.getReason());
         notifyWaitlistSafely(oldStart != null ? oldStart.toLocalDate() : null, oldServiceIds);
+        notificationService.bookingRescheduled(booking, oldStart);
 
         BookingResponse response = bookingMapper.toResponse(booking,
                 bookingItemRepository.findByBookingIdOrderByStartAtAsc(booking.getId()));

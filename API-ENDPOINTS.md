@@ -490,6 +490,10 @@ GET /bookings?page=0&size=20&status=bestätigt&staffId=1&serviceId=2
 Doanh thu = tổng giá dịch vụ các booking trong tháng hiện tại (bỏ qua `storniert`);
 trend so sánh hôm nay/hôm qua và tháng này/tháng trước.
 
+Từ Sprint 5, endpoint nhận thêm query param tuỳ chọn `from`, `to`, `branchId` và trả thêm
+doanh thu kỳ (net/VAT/gross/tip/commission), occupancy, no-show, retention + widget `tax`.
+Chi tiết: [mục 11](#11-notification-reporting--multi-branch-sprint-5).
+
 ## 8. TSE / fiskaly (Sprint 3)
 
 ### GET `/tse/status`
@@ -888,6 +892,170 @@ Chống self-referral (`REFERRAL_SELF`, 400), 1 lần/khách, mã đã dùng →
 Thưởng **50 điểm mỗi phía** sau dịch vụ đầu tiên của người được giới thiệu
 (idempotent theo `referralId`). Welcome bonus **20 điểm** khi mở ví lần đầu.
 
+## 11. Notification, Reporting & Multi-branch (Sprint 5)
+
+### Chi nhánh — `/branches` (S5-05)
+
+| Method | Path | Quyền | Mô tả |
+|---|---|---|---|
+| GET | `/branches?includeInactive=false` | public | danh sách chi nhánh |
+| GET | `/branches/default` | public | chi nhánh active đầu tiên |
+| GET | `/branches/{id}` | public | chi tiết |
+| POST | `/branches` | ADMIN | tạo chi nhánh |
+| PUT | `/branches/{id}` | ADMIN | cập nhật chi nhánh |
+
+```json
+// POST /branches
+{
+  "name": "TT Nails Berlin-Mitte",
+  "timezone": "Europe/Berlin",
+  "openTime": "09:00",
+  "closeTime": "18:00",
+  "slotStepMinutes": 30,
+  "bufferMinutes": 10,
+  "phone": "+49 30 1234567",
+  "address": "Musterstraße 1, 10115 Berlin",
+  "active": true
+}
+```
+
+`GET /availability` nhận thêm `branchId` (tuỳ chọn). Không truyền = chi nhánh active đầu tiên
+(giữ tương thích cũ). `POST /bookings` nhận thêm `branchId` (tuỳ chọn); booking legacy
+`branch_id NULL` được báo cáo qua `staff.branch_id`.
+
+### Báo cáo vận hành — `/reports/*` (S5-03)
+
+Giữ nguyên `/reports/vat`, `/reports/commission`, `/reports/datev`, `/reports/dsfinvk` của S3.
+
+| Method | Path | Quyền | Mô tả |
+|---|---|---|---|
+| GET | `/reports/revenue?from=&to=&branchId=&groupBy=day\|staff\|service` | ADMIN/MANAGER | doanh thu |
+| GET | `/reports/occupancy?from=&to=&branchId=` | ADMIN/MANAGER | tỷ lệ lấp đầy |
+| GET | `/reports/no-show?from=&to=&branchId=` | ADMIN/MANAGER | no-show/huỷ |
+| GET | `/reports/retention?from=&to=&branchId=` | ADMIN/MANAGER | khách mới/quay lại |
+| GET | `/reports/export?type=revenue\|occupancy\|no-show\|retention&from=&to=&branchId=&groupBy=` | ADMIN/MANAGER | CSV |
+
+```json
+// GET /reports/revenue?from=2026-12-01&to=2026-12-31&groupBy=staff
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "from": "2026-12-01",
+    "to": "2026-12-31",
+    "branchId": null,
+    "groupBy": "staff",
+    "netTotal": 1250.00,
+    "vatTotal": 0.00,
+    "grossTotal": 1250.00,
+    "tipTotal": 80.00,
+    "discountTotal": 20.00,
+    "commissionTotal": 125.00,
+    "invoiceCount": 24,
+    "rows": [
+      { "key": "3", "label": "Minh", "net": 650.00, "vat": 0.00,
+        "gross": 650.00, "tip": 40.00, "commission": 65.00, "invoiceCount": 12 }
+    ]
+  }
+}
+```
+
+CSV dùng dấu `;` + UTF-8 BOM (mở trực tiếp bằng Excel Đức). Cột revenue:
+`group;label;net;vat;gross;tip;commission;invoiceCount` + dòng `TOTAL`.
+
+### Dashboard — `GET /stats/dashboard` (S5-04)
+
+Query param tuỳ chọn: `from`, `to` (mặc định đầu tháng → hôm nay), `branchId`.
+
+Field cũ giữ nguyên: `todayBookings`, `monthlyRevenue`, `totalCustomers`, `topService`,
+`bookingsTrend`, `revenueTrend`. Field mới:
+
+```json
+{
+  "from": "2026-12-01",
+  "to": "2026-12-31",
+  "branchId": 1,
+  "branchName": "TT Nails",
+  "periodBookings": 42,
+  "completedBookings": 35,
+  "cancelledBookings": 3,
+  "noShowBookings": 1,
+  "netRevenue": 1250.00,
+  "vatTotal": 0.00,
+  "grossRevenue": 1250.00,
+  "tipTotal": 80.00,
+  "discountTotal": 20.00,
+  "commissionTotal": 125.00,
+  "invoiceCount": 24,
+  "occupancyPercent": 63.5,
+  "noShowRate": 2.38,
+  "cancellationRate": 7.14,
+  "retentionRate": 41.2,
+  "repeatRate": 28.6,
+  "tax": {
+    "taxMode": "SMALL_BUSINESS",
+    "taxRate": 0.00,
+    "net": 1250.00,
+    "vat": 0.00,
+    "gross": 1250.00,
+    "invoiceCount": 24,
+    "note": "Keine Umsatzsteuer gemäß §19 UStG"
+  }
+}
+```
+
+### Thông báo — `/notifications` (S5-01)
+
+| Method | Path | Quyền | Mô tả |
+|---|---|---|---|
+| GET | `/notifications?status=PENDING\|RETRY\|SENT\|DEAD&page=&size=` | ADMIN/MANAGER | danh sách outbox |
+| GET | `/notifications/{id}` | ADMIN/MANAGER | chi tiết |
+| POST | `/notifications/{id}/resend` | ADMIN/MANAGER | reset về `PENDING`, attempts = 0 |
+| POST | `/notifications/process` | ADMIN/MANAGER | chạy worker gửi ngay |
+
+```json
+// GET /notifications?status=PENDING
+{
+  "code": 200,
+  "message": "Success",
+  "data": {
+    "content": [
+      {
+        "id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+        "branchId": 1,
+        "channel": "EMAIL",
+        "templateCode": "BOOKING_CREATED",
+        "locale": "de",
+        "recipient": "anna@test.de",
+        "subject": "Ihr Termin bei TT Nails",
+        "eventType": "BOOKING_CREATED",
+        "referenceKey": "BOOKING:42:CREATED:EMAIL",
+        "status": "PENDING",
+        "attempts": 0,
+        "maxAttempts": 5,
+        "nextAttemptAt": "2026-12-01T10:00:00"
+      }
+    ],
+    "page": 0,
+    "size": 20,
+    "totalElements": 1,
+    "totalPages": 1,
+    "first": true,
+    "last": true
+  }
+}
+```
+
+Sự kiện: booking created/confirmed/cancelled/rescheduled, reminder 24h/2h, points earned,
+review request. Retry exponential **1/2/4/8/16 phút** (cap 60), hết `maxAttempts` → `DEAD`.
+Reference key idempotency:
+
+```
+BOOKING:<id>:CREATED|CONFIRMED|CANCELLED|REVIEW|REMINDER24|REMINDER2:<CHANNEL>
+BOOKING:<id>:RESCHEDULED:<yyyyMMddHHmm>:<CHANNEL>
+INVOICE:<uuid>:POINTS:<CHANNEL>
+```
+
 ## Endpoint cũ
 
 - `POST /auth/introspect|refresh|logout` — vẫn dùng được.
@@ -902,7 +1070,7 @@ Thưởng **50 điểm mỗi phía** sau dịch vụ đầu tiên của người
 ## Chạy thử
 
 ```bash
-docker compose up --build     # Flyway V1..V5 tự migrate; MySQL có healthcheck
+docker compose up --build     # Flyway V1..V6 tự migrate; MySQL có healthcheck
 # hoặc local: ./mvnw spring-boot:run (cần MySQL + biến JWT_SECRET_KEY)
 # login nhanh:
 curl -X POST http://localhost:8080/auth/login -H "Content-Type: application/json" \
@@ -947,6 +1115,12 @@ curl -X POST http://localhost:8080/bookings -H "Content-Type: application/json" 
   - `Sprint3BillingTest` (14) — checkout/split/idempotency, tip, refund, Storno, Z-report,
     VAT/commission, DATEV, DSFinV-K, PDF, deposit, tax engine, cấp số 20 thread.
   - `FlywayMigrationTest` — chạy V1→V4 trên DB trống (H2 MODE=MySQL).
+- **Sprint 4:** `Sprint4LoyaltyTest` (12) — ledger, QR, redeem/refund, tier, benefit,
+  voucher, review, referral, expiry FIFO.
+- **Sprint 5:** `Sprint5NotificationReportingTest` (17) — outbox/retry/DEAD/resend,
+  template fallback, reminder 24h/2h, revenue/occupancy/no-show/retention, CSV BOM,
+  dashboard filter + widget thuế, branch API + timezone, notification admin.
+  `FlywayMigrationTest` chạy V1→V6 trên DB trống.
 
 Chạy: `./mvnw verify` (H2 cho test thường; `BookingConcurrencyTest` cần Docker).
 Trên Windows + Docker Desktop, nếu Testcontainers không tìm thấy daemon, thêm vào

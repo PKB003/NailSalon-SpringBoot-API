@@ -30,6 +30,9 @@ tags:
   - name: Staff
   - name: Admin
   - name: Billing
+  - name: Reporting
+  - name: Notifications
+  - name: Branches
   - name: Legacy
 
 paths:
@@ -1502,7 +1505,22 @@ paths:
   /stats/dashboard:
     get:
       tags: [Admin]
-      summary: Số liệu dashboard (ADMIN)
+      summary: Số liệu dashboard (ADMIN) — lọc kỳ/chi nhánh + widget thuế (S5-04)
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: Mặc định đầu tháng hiện tại
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date }
+          description: Mặc định hôm nay
+        - name: branchId
+          in: query
+          required: false
+          schema: { type: integer, format: int64 }
       responses:
         '200':
           description: OK
@@ -2827,6 +2845,300 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ApiEnvelope' }
 
+  # ===================== Sprint 5 =====================
+
+  /branches:
+    get:
+      tags: [Branches]
+      summary: Danh sách chi nhánh (public)
+      security: []
+      parameters:
+        - name: includeInactive
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Branch' }
+    post:
+      tags: [Branches]
+      summary: Tạo chi nhánh (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BranchRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Branch' }
+
+  /branches/default:
+    get:
+      tags: [Branches]
+      summary: Chi nhánh active mặc định (public)
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Branch' }
+
+  /branches/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Branches]
+      summary: Chi tiết chi nhánh (public)
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Branch' }
+    put:
+      tags: [Branches]
+      summary: Cập nhật chi nhánh (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BranchRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Branch' }
+
+  /reports/revenue:
+    get:
+      tags: [Reporting]
+      summary: Báo cáo doanh thu theo ngày/thợ/dịch vụ (ADMIN/MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/BranchId'
+        - name: groupBy
+          in: query
+          required: false
+          schema: { type: string, enum: [day, staff, service], default: day }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RevenueReport' }
+
+  /reports/occupancy:
+    get:
+      tags: [Reporting]
+      summary: Tỷ lệ lấp đầy theo ngày (ADMIN/MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OccupancyReport' }
+
+  /reports/no-show:
+    get:
+      tags: [Reporting]
+      summary: Báo cáo no-show/huỷ (ADMIN/MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/NoShowReport' }
+
+  /reports/retention:
+    get:
+      tags: [Reporting]
+      summary: Khách mới vs khách quay lại (ADMIN/MANAGER)
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RetentionReport' }
+
+  /reports/export:
+    get:
+      tags: [Reporting]
+      summary: Xuất CSV (UTF-8 BOM, dấu ';') cho báo cáo vận hành
+      parameters:
+        - name: type
+          in: query
+          required: false
+          schema: { type: string, enum: [revenue, occupancy, no-show, retention], default: revenue }
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/BranchId'
+        - name: groupBy
+          in: query
+          required: false
+          schema: { type: string, enum: [day, staff, service], default: day }
+      responses:
+        '200':
+          description: CSV file
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: Danh sách outbox thông báo (ADMIN/MANAGER)
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [PENDING, RETRY, SENT, DEAD] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/NotificationPage' }
+
+  /notifications/process:
+    post:
+      tags: [Notifications]
+      summary: Chạy worker gửi outbox ngay (ADMIN/MANAGER)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          sent: { type: integer }
+
+  /notifications/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Notifications]
+      summary: Chi tiết outbox (ADMIN/MANAGER)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/NotificationOutbox' }
+
+  /notifications/{id}/resend:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Notifications]
+      summary: Gửi lại thông báo (reset về PENDING) (ADMIN/MANAGER)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/NotificationOutbox' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2843,6 +3155,21 @@ components:
       name: size
       in: query
       schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    FromDate:
+      name: from
+      in: query
+      required: true
+      schema: { type: string, format: date }
+    ToDate:
+      name: to
+      in: query
+      required: true
+      schema: { type: string, format: date }
+    BranchId:
+      name: branchId
+      in: query
+      required: false
+      schema: { type: integer, format: int64 }
     UserId:
       name: id
       in: path
@@ -3430,6 +3757,191 @@ components:
         topService: { type: string }
         bookingsTrend: { type: string }
         revenueTrend: { type: string }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        branchId: { type: integer, format: int64, nullable: true }
+        branchName: { type: string }
+        periodBookings: { type: integer, format: int64 }
+        completedBookings: { type: integer, format: int64 }
+        cancelledBookings: { type: integer, format: int64 }
+        noShowBookings: { type: integer, format: int64 }
+        netRevenue: { type: number }
+        vatTotal: { type: number }
+        grossRevenue: { type: number }
+        tipTotal: { type: number }
+        discountTotal: { type: number }
+        commissionTotal: { type: number }
+        invoiceCount: { type: integer, format: int64 }
+        occupancyPercent: { type: number }
+        noShowRate: { type: number }
+        cancellationRate: { type: number }
+        retentionRate: { type: number }
+        repeatRate: { type: number }
+        tax: { $ref: '#/components/schemas/TaxWidget' }
+
+    TaxWidget:
+      type: object
+      properties:
+        taxMode: { type: string, enum: [SMALL_BUSINESS, STANDARD_19] }
+        taxRate: { type: number }
+        net: { type: number }
+        vat: { type: number }
+        gross: { type: number }
+        invoiceCount: { type: integer, format: int64 }
+        note: { type: string, nullable: true }
+
+    Branch:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        timezone: { type: string, example: Europe/Berlin }
+        openTime: { type: string, example: "09:00" }
+        closeTime: { type: string, example: "18:00" }
+        slotStepMinutes: { type: integer }
+        bufferMinutes: { type: integer }
+        phone: { type: string }
+        address: { type: string }
+        active: { type: boolean }
+
+    BranchRequest:
+      type: object
+      required: [name, timezone, openTime, closeTime]
+      properties:
+        name: { type: string }
+        timezone: { type: string, example: Europe/Berlin }
+        openTime: { type: string, example: "09:00" }
+        closeTime: { type: string, example: "18:00" }
+        slotStepMinutes: { type: integer, minimum: 5, maximum: 120 }
+        bufferMinutes: { type: integer, minimum: 0, maximum: 120 }
+        phone: { type: string }
+        address: { type: string }
+        active: { type: boolean }
+
+    RevenueReportRow:
+      type: object
+      properties:
+        key: { type: string }
+        label: { type: string }
+        net: { type: number }
+        vat: { type: number }
+        gross: { type: number }
+        tip: { type: number }
+        commission: { type: number }
+        invoiceCount: { type: integer, format: int64 }
+
+    RevenueReport:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        branchId: { type: integer, format: int64, nullable: true }
+        groupBy: { type: string, enum: [day, staff, service] }
+        netTotal: { type: number }
+        vatTotal: { type: number }
+        grossTotal: { type: number }
+        tipTotal: { type: number }
+        discountTotal: { type: number }
+        commissionTotal: { type: number }
+        invoiceCount: { type: integer, format: int64 }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/RevenueReportRow' }
+
+    OccupancyReport:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        branchId: { type: integer, format: int64, nullable: true }
+        availableMinutes: { type: integer, format: int64 }
+        bookedMinutes: { type: integer, format: int64 }
+        occupancyPercent: { type: number }
+        bookingCount: { type: integer, format: int64 }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date }
+              availableMinutes: { type: integer, format: int64 }
+              bookedMinutes: { type: integer, format: int64 }
+              occupancyPercent: { type: number }
+              bookingCount: { type: integer, format: int64 }
+
+    NoShowReport:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        branchId: { type: integer, format: int64, nullable: true }
+        totalBookings: { type: integer, format: int64 }
+        completedCount: { type: integer, format: int64 }
+        cancelledCount: { type: integer, format: int64 }
+        noShowCount: { type: integer, format: int64 }
+        lateCancellationCount: { type: integer, format: int64 }
+        noShowRate: { type: number }
+        cancellationRate: { type: number }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date }
+              totalBookings: { type: integer, format: int64 }
+              completedCount: { type: integer, format: int64 }
+              cancelledCount: { type: integer, format: int64 }
+              noShowCount: { type: integer, format: int64 }
+              noShowRate: { type: number }
+
+    RetentionReport:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        branchId: { type: integer, format: int64, nullable: true }
+        newCustomers: { type: integer, format: int64 }
+        returningCustomers: { type: integer, format: int64 }
+        totalCustomers: { type: integer, format: int64 }
+        retentionRate: { type: number }
+        repeatRate: { type: number }
+
+    NotificationOutbox:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        branchId: { type: integer, format: int64, nullable: true }
+        channel: { type: string, enum: [EMAIL, SMS] }
+        templateCode: { type: string }
+        locale: { type: string }
+        recipient: { type: string }
+        recipientName: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        eventType: { type: string }
+        referenceKey: { type: string }
+        status: { type: string, enum: [PENDING, RETRY, SENT, DEAD] }
+        attempts: { type: integer }
+        maxAttempts: { type: integer }
+        nextAttemptAt: { type: string, format: date-time }
+        lastError: { type: string, nullable: true }
+        scheduledAt: { type: string, format: date-time }
+        sentAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    NotificationPage:
+      type: object
+      properties:
+        content:
+          type: array
+          items: { $ref: '#/components/schemas/NotificationOutbox' }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+        first: { type: boolean }
+        last: { type: boolean }
 
     LegacyBooking:
       type: object

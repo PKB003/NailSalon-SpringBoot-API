@@ -57,6 +57,7 @@ public class ApplicationInitConfig {
     PasswordEncoder passwordEncoder;
     BillingProperties billingProperties;
     com.ttnails.booking_service.loyalty.service.LoyaltyConfigService loyaltyConfigService;
+    com.ttnails.booking_service.notification.service.NotificationTemplateService notificationTemplateService;
 
     /** Mật khẩu admin đọc từ biến môi trường — KHÔNG hardcode password mặc định nữa */
     @Value("${ADMIN_PASSWORD:}")
@@ -81,6 +82,7 @@ public class ApplicationInitConfig {
             seedTaxConfig(taxConfigRepository);
             seedDepositPolicy(depositPolicyRepository);
             seedLoyaltyConfig();
+            notificationTemplateService.seedDefaults();
         };
     }
 

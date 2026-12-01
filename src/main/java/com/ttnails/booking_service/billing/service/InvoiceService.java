@@ -76,6 +76,7 @@ public class InvoiceService {
     private final BillingProperties properties;
     private final AuditService auditService;
     private final com.ttnails.booking_service.loyalty.service.LoyaltyCheckoutService loyaltyCheckoutService;
+    private final com.ttnails.booking_service.notification.service.NotificationService notificationService;
     // ==================== Checkout ====================
 
     @Transactional
@@ -217,6 +218,8 @@ public class InvoiceService {
 
         // S4-03: ghi voucher redemption + cộng điểm + xét hạng (cùng transaction).
         loyaltyCheckoutService.apply(invoice, loyaltyPlan, lines, serviceDate, actor);
+        // S5-01: thông báo điểm vừa cộng (idempotent theo invoice).
+        notificationService.pointsEarned(invoice, booking);
 
         if (tip.signum() > 0) {
             InvoiceLine tipLine = InvoiceLine.builder()
@@ -244,6 +247,8 @@ public class InvoiceService {
 
         tipService.allocate(invoice, tip, request.getTipDistribution(), lines, actor);
         markBookingCompleted(booking, jwt, now);
+        // S5-01: mời đánh giá sau khi hoàn thành (idempotent theo booking).
+        notificationService.reviewRequest(booking);
         audit("INVOICE_CHECKOUT", invoice.getId(), null, summary(invoice), null);
 
         TseSignature signature = tseSigningService.signInvoice(invoice, lines, payments);

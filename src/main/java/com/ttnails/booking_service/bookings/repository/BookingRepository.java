@@ -120,4 +120,44 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
 
     @EntityGraph(attributePaths = {"staff"})
     List<Booking> findByStaffIdOrderByStartAtDesc(Long staffId);
+
+    // ==================== Sprint 5: reminder + reporting + multi-branch ====================
+
+    @EntityGraph(attributePaths = {"staff", "branch"})
+    List<Booking> findByStatusAndStartAtBetweenOrderByStartAtAsc(
+            String status, LocalDateTime from, LocalDateTime to);
+
+    @EntityGraph(attributePaths = {"staff", "branch"})
+    List<Booking> findByStartAtBetweenOrderByStartAtAsc(LocalDateTime from, LocalDateTime to);
+
+    /**
+     * Booking của một chi nhánh trong khoảng thời gian. Booking legacy chưa có
+     * {@code branch_id} được suy ra từ chi nhánh của thợ.
+     */
+    @EntityGraph(attributePaths = {"staff", "branch"})
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.startAt >= :from AND b.startAt < :to
+              AND (b.branch.id = :branchId
+                   OR (b.branch IS NULL AND b.staff.branch.id = :branchId))
+            ORDER BY b.startAt ASC
+            """)
+    List<Booking> findForBranchBetween(@Param("branchId") Long branchId,
+                                       @Param("from") LocalDateTime from,
+                                       @Param("to") LocalDateTime to);
+
+    /** Mọi booking trước mốc thời gian (retention: xác định khách mới/quay lại). */
+    @EntityGraph(attributePaths = {"staff", "branch"})
+    List<Booking> findByStartAtBeforeOrderByStartAtAsc(LocalDateTime to);
+
+    @EntityGraph(attributePaths = {"staff", "branch"})
+    @Query("""
+            SELECT b FROM Booking b
+            WHERE b.startAt < :to
+              AND (b.branch.id = :branchId
+                   OR (b.branch IS NULL AND b.staff.branch.id = :branchId))
+            ORDER BY b.startAt ASC
+            """)
+    List<Booking> findForBranchBefore(@Param("branchId") Long branchId,
+                                      @Param("to") LocalDateTime to);
 }
