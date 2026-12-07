@@ -157,7 +157,10 @@ Tắt job nền khi test: `app.notification.worker-enabled=false`,
 
 `FlywayMigrationTest` chạy thêm V6 trên DB trống (H2 MODE=MySQL).
 
-Toàn bộ: `.\mvnw verify` → **176 test, BUILD SUCCESS** (4 test concurrency skip khi không có Docker).
+`AuthTokenRevocationTest` (3 test): token đã logout / token hỏng / thiếu token → `401` +
+envelope `AUTHENTICATION_REQUIRED` (không còn 500 do `AuthenticationServiceException`).
+
+Toàn bộ: `.\mvnw verify` → **179 test, BUILD SUCCESS** (4 test concurrency skip khi không có Docker).
 
 ## Việc còn lại / phụ thuộc
 

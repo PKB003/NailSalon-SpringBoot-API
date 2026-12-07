@@ -61,6 +61,8 @@ Trên Windows PowerShell dùng `$env:JWT_SECRET_KEY="..."` thay cho `export`.
 - `BookingFlowTest` (7) — đặt 2 dịch vụ liên tiếp 60'+45' với 1 thợ, snapshot giá, chặn trùng giờ.
 - `RbacMatrixTest` (7) — ma trận phân quyền S1 (thợ chỉ thấy lịch mình, lễ tân/quản lý).
 - `ApiContractSmokeTest` / `ErrorContractTest` — contract cũ + envelope lỗi + `/v3/api-docs`.
+- `AuthTokenRevocationTest` (3) — token đã logout / token hỏng / thiếu token → `401` +
+  envelope `AUTHENTICATION_REQUIRED` (không còn 500 do `AuthenticationServiceException`).
 - `FlywayMigrationTest` — chạy migration V1+V2+V3 trên DB trống (H2 MODE=MySQL).
 - `BookingConcurrencyTest` — Testcontainers MySQL, 20 thread: cùng thợ + cùng slot →
   đúng **1** thành công, còn lại `409 SLOT_TAKEN`; không có Docker → tự skip.

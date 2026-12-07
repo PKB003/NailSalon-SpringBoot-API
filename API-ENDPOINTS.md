@@ -18,7 +18,8 @@
 - **403** (đã đăng nhập nhưng không đủ quyền — ví dụ gọi endpoint admin bằng token client).
 - **Vai trò (S1):** `USER` (khách), `NAIL_TECH` (thợ — chỉ lịch của mình),
   `RECEPTIONIST` (lễ tân — đọc lịch, đổi trạng thái), `MANAGER` (quản lý thợ/ca),
-  `ADMIN` (toàn quyền). `POST /users` giờ chỉ ADMIN (trước đây public).
+  `ADMIN` (toàn quyền). Đây là **scope JWT nội bộ**; `UserDTO.role` trả về frontend
+  chỉ gồm `client` hoặc `admin`. `POST /users` giờ chỉ ADMIN (trước đây public).
 
 ### Envelope response
 
@@ -101,7 +102,7 @@ Nếu bỏ trống, backend sinh mật khẩu ngẫu nhiên và in **một lần
     "name": "Anna Müller",
     "email": "anna.m@email.de",
     "phone": "017612345678",
-    "role": "USER",                // USER | NAIL_TECH | RECEPTIONIST | MANAGER | ADMIN
+    "role": "client",              // client | admin (scope JWT nội bộ vẫn là USER/NAIL_TECH/...)
     "birthday": "1990-03-15"       // optional, null nếu không có
   }
 }

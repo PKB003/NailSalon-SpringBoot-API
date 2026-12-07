@@ -46,6 +46,8 @@
   `{ code, errorCode, message, details[], traceId, timestamp }`.
   - Hiển thị lỗi theo `errorCode` (backend trả message tiếng Anh); frontend map sang tiếng Đức.
 - **Auth:** `Authorization: Bearer <accessToken>`; lấy token qua `POST /auth/login`.
+  Token hết hạn/đã logout/thu hồi → `401` + `errorCode=AUTHENTICATION_REQUIRED` (có envelope);
+  client xoá session và đưa người dùng về `/auth`.
 - **Ngày:** `YYYY-MM-DD`; **giờ:** `HH:mm`; **tiền:** số thập phân EUR; **tỷ lệ:** 0–100 (không phải 0–1).
 - **Phân trang:** `page` bắt đầu từ `0`, `size` 1–100; response dạng
   `{ content, page, size, totalElements, totalPages, first, last }`.

@@ -3289,7 +3289,9 @@ components:
         phone: { type: string, example: '+4915112345678' }
         role:
           type: string
-          enum: [USER, NAIL_TECH, RECEPTIONIST, MANAGER, ADMIN]
+          description: Vai trò hiển thị cho frontend (không phải scope JWT nội bộ)
+          enum: [client, admin]
+          example: client
         birthday: { type: string, format: date }
         address: { type: string }
         gender: { type: string, enum: [MALE, FEMALE, OTHER] }
