@@ -204,7 +204,7 @@ S1: gửi `serviceIds` (1–3, ưu tiên) hoặc `serviceId` (legacy), và có t
 
 ```json
 // Request — 2 dịch vụ liên tiếp với thợ cụ thể
-{ "serviceIds": [2, 1], "staffId": 1,
+{ "serviceIds": [2, 1], "staffId": 1, "branchId": 1,
   "date": "2026-11-20", "time": "09:00",
   "name": "Anna Müller", "phone": "0176 12345678",
   "email": "anna.m@email.de", "note": "Wünsche zum Design" }
@@ -253,6 +253,8 @@ S1: gửi `serviceIds` (1–3, ưu tiên) hoặc `serviceId` (legacy), và có t
 - `staffId` null → tự chọn thợ **ít phút bận nhất trong ngày** (tie-break `id` ASC).
 - Đặt cùng slot cho cùng thợ một cách đồng thời: chỉ **1 request thành công**;
   request còn lại nhận `409 SLOT_TAKEN` (khóa staff row + kiểm tra overlap trong transaction).
+- Booking terminal (`storniert`, `abgeschlossen`, `nicht erschienen`, `abgelaufen`)
+  **không** chiếm unique slot; huỷ xong có thể đặt lại đúng giờ đó ngay.
 - Không thợ nào đủ điều kiện (thiếu skill/không có ca/ngày nghỉ) → `409 NO_STAFF_AVAILABLE`.
 - Ngoài giờ mở cửa hoặc phút lệch bước 30' → `400 OUTSIDE_OPENING_HOURS` / `400 INVALID_SLOT`.
 - Quá 3 dịch vụ → `400 TOO_MANY_SERVICES`; service/thợ không tồn tại → `404`.
@@ -457,6 +459,9 @@ GET /bookings?page=0&size=20&status=bestätigt&staffId=1&serviceId=2
 
 > Seed sẵn 3 thợ (Minh/Linh/Hoa) có kỹ năng mọi dịch vụ + ca 09:00–18:00 Mon–Sat trong 14 ngày.
 > Chủ nhật nghỉ (D5) → `/availability` trả rỗng.
+
+> `GET /staff` **không public**. Staff picker phía khách dùng `/availability` (mỗi slot trả
+> `staffId`/`staffName`) thay vì gọi `/staff`; endpoint này chỉ dành cho ADMIN/MANAGER/RECEPTIONIST.
 
 ## 6. Customers (admin)
 

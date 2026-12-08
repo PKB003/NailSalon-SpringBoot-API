@@ -43,7 +43,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * S1-05 — chống double-booking trên MySQL thật (Testcontainers).
  *
- * <p>Kỳ vọng sau khi khóa staff row + unique index {@code uk_booking_staff_start}:</p>
+ * <p>Kỳ vọng sau khi khóa staff row + unique index {@code uk_booking_active_staff_start}
+ * (V7 chỉ áp cho booking còn chặn slot):</p>
  * <ul>
  *   <li>20 thread cùng thợ + cùng slot → đúng <b>1</b> thành công, 19 nhận 409 {@code SLOT_TAKEN}.</li>
  *   <li>Nhiều thợ: số booking thành công = số thợ rảnh (không vượt).</li>

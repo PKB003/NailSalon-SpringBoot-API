@@ -1,11 +1,17 @@
 package com.ttnails.booking_service.migration;
 
+import com.ttnails.booking_service.common.constant.BookingStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * S0-04 + S1-01 — chạy toàn bộ Flyway migration trên DB trống (H2 MODE=MySQL)
@@ -144,5 +150,50 @@ class FlywayMigrationTest {
         String close = jdbcTemplate.queryForObject("SELECT close_time FROM branch WHERE id = 1", String.class);
         assertThat(open).startsWith("09:00");
         assertThat(close).startsWith("18:00");
+    }
+
+    /**
+     * V7: booking terminal không còn chiếm unique key (staff_id, start_at).
+     * Huỷ booking xong phải đặt lại được đúng slot đó.
+     */
+    @Test
+    void cancelledBookingReleasesUniqueSlot() {
+        assertThat(columnCount("booking", "active_staff_id"))
+                .as("booking.active_staff_id phải tồn tại sau V7").isEqualTo(1);
+        assertThat(columnCount("booking", "active_start_at"))
+                .as("booking.active_start_at phải tồn tại sau V7").isEqualTo(1);
+
+        long staffId = 9001L;
+        jdbcTemplate.update("""
+                INSERT INTO staff (id, user_id, branch_id, display_name, active, commission_rate)
+                VALUES (?, NULL, 1, 'V7 Test Staff', TRUE, 0.4)
+                """, staffId);
+
+        LocalDateTime slot = LocalDateTime.of(2026, 12, 9, 9, 0);
+        Timestamp slotTs = Timestamp.valueOf(slot);
+
+        jdbcTemplate.update("INSERT INTO booking (id, staff_id, start_at, status) VALUES (?, ?, ?, ?)",
+                90001L, staffId, slotTs, BookingStatus.CONFIRMED);
+
+        // Booking đã huỷ cùng slot được phép tồn tại song song.
+        jdbcTemplate.update("INSERT INTO booking (id, staff_id, start_at, status) VALUES (?, ?, ?, ?)",
+                90002L, staffId, slotTs, BookingStatus.CANCELLED);
+
+        // Hai booking còn hoạt động cùng staff + giờ vẫn bị unique key chặn.
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO booking (id, staff_id, start_at, status) VALUES (?, ?, ?, ?)",
+                90003L, staffId, slotTs, BookingStatus.CONFIRMED))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        // Huỷ booking active đầu tiên → slot được giải phóng và đặt lại được.
+        jdbcTemplate.update("UPDATE booking SET status = ? WHERE id = ?",
+                BookingStatus.CANCELLED, 90001L);
+        jdbcTemplate.update("INSERT INTO booking (id, staff_id, start_at, status) VALUES (?, ?, ?, ?)",
+                90004L, staffId, slotTs, BookingStatus.CONFIRMED);
+
+        Integer activeCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM booking WHERE staff_id = ? AND start_at = ? AND status = ?",
+                Integer.class, staffId, slotTs, BookingStatus.CONFIRMED);
+        assertThat(activeCount).isEqualTo(1);
     }
 }

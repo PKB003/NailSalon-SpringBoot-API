@@ -49,7 +49,13 @@ public final class BookingStatus {
     public static final Set<String> TERMINAL = Set.of(
             COMPLETED, CANCELLED, NO_SHOW, EXPIRED);
 
-    /** Trạng thái chặn slot (mọi trạng thái không terminal). */
+    /**
+     * Trạng thái chặn slot (mọi trạng thái không terminal).
+     *
+     * <p>Danh sách này được lặp lại trong generated column của
+     * {@code V7__release_cancelled_slot_unique_key.sql} — đổi giá trị ở đây phải
+     * cập nhật migration mới.</p>
+     */
     public static final Set<String> BLOCKING = Set.of(
             PENDING_PAYMENT, CONFIRMED, CHECKED_IN, IN_SERVICE);
 

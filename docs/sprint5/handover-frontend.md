@@ -101,6 +101,12 @@
 - `GET /availability?date=YYYY-MM-DD&serviceId=...&branchId=...`
   - `branchId` tuỳ chọn; response có `data.timezone` và `data.staff[]`.
   - Khi đổi chi nhánh, frontend phải gọi lại availability (không cache chéo chi nhánh).
+  - **Staff picker:** `GET /staff` không public (ADMIN/MANAGER/RECEPTIONIST). Phía khách dùng
+    `data.staff[]` của `/availability` (có `staffId`/`staffName`) để hiển thị chọn thợ.
+- **Slot đã huỷ được giải phóng:** booking `storniert`/`abgeschlossen`/`nicht erschienen`/
+  `abgelaufen` không còn chiếm unique slot; `POST /bookings` đúng giờ đó thành công ngay.
+  Nếu đua request, backend trả `409 SLOT_TAKEN` (không còn `DATA_INTEGRITY_VIOLATION`),
+  frontend chỉ cần reload availability như xử lý cũ.
 
 ### 3.3. Báo cáo — `/reports/*` (ADMIN/MANAGER)
 

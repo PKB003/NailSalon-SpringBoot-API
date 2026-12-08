@@ -98,7 +98,8 @@ Trên Windows PowerShell dùng `$env:JWT_SECRET_KEY="..."` thay cho `export`.
     dashboard filter + widget thuế; API chi nhánh public + timezone riêng; danh sách outbox + resend.
   - `NotificationSenderTest` (2) — `SmtpEmailSender` gửi tới SMTP server loopback;
     `TwilioSmsSender` POST đúng form + Basic auth qua mock HTTP.
-  - `FlywayMigrationTest` — chạy V1→V6 trên DB trống (H2 MODE=MySQL).
+  - `FlywayMigrationTest` — chạy V1→V7 trên DB trống (H2 MODE=MySQL), gồm regression
+    slot của booking đã huỷ được giải phóng.
 - JaCoCo gate: instruction coverage ≥ 25% (S1 thực tế ~73%, line ~77%, branch ~52%).
   Mục tiêu dài hạn theo Plan §7.3: line ≥ 70%, branch ≥ 60%.
 

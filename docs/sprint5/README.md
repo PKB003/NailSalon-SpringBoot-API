@@ -34,6 +34,16 @@ Cột mới:
 
 Chi tiết migrate/rollback: [`docs/db/rollback-V6.md`](../db/rollback-V6.md).
 
+### Fix — `V7__release_cancelled_slot_unique_key.sql`
+
+- Bỏ `uk_booking_staff_start (staff_id, start_at)` vì unique này tính cả booking terminal,
+  khiến slot của booking đã huỷ bị chiếm vĩnh viễn.
+- Thay bằng unique chỉ trên booking còn chặn slot, dùng generated column
+  `active_staff_id`/`active_start_at` (DB tự tính, không phụ thuộc code).
+- Huỷ booking xong đặt lại đúng slot được ngay; nếu đua request, backend trả
+  `409 SLOT_TAKEN` thay vì `DATA_INTEGRITY_VIOLATION`.
+- Rollback: [`docs/db/rollback-V7.md`](../db/rollback-V7.md).
+
 ### Notification (S5-01/S5-02)
 
 - `notification/entity/NotificationTemplate`, `NotificationOutbox`.
@@ -155,12 +165,14 @@ Tắt job nền khi test: `app.notification.worker-enabled=false`,
 `NotificationSenderTest` (2 test): `SmtpEmailSender` gửi tới SMTP server loopback;
 `TwilioSmsSender` POST đúng form + Basic auth qua mock HTTP.
 
-`FlywayMigrationTest` chạy thêm V6 trên DB trống (H2 MODE=MySQL).
+`FlywayMigrationTest` chạy V1–V7 trên DB trống (H2 MODE=MySQL), gồm test V7:
+booking terminal cùng slot được phép, 2 booking active cùng slot bị chặn, và huỷ booking
+xong đặt lại đúng slot thành công.
 
 `AuthTokenRevocationTest` (3 test): token đã logout / token hỏng / thiếu token → `401` +
 envelope `AUTHENTICATION_REQUIRED` (không còn 500 do `AuthenticationServiceException`).
 
-Toàn bộ: `.\mvnw verify` → **179 test, BUILD SUCCESS** (4 test concurrency skip khi không có Docker).
+Toàn bộ: `.\mvnw verify` → **180 test, BUILD SUCCESS** (4 test concurrency skip khi không có Docker).
 
 ## Việc còn lại / phụ thuộc
 

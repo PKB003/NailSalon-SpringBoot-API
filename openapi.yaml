@@ -3465,6 +3465,10 @@ components:
           type: integer
           format: int64
           description: 'Thợ mong muốn; bỏ trống = tự chọn thợ ít việc nhất'
+        branchId:
+          type: integer
+          format: int64
+          description: 'S5-05: chi nhánh; bỏ trống = chi nhánh đang hoạt động đầu tiên'
         date: { type: string, format: date, example: '2026-11-20' }
         time: { type: string, example: '14:30', description: 'HH:mm, bước 30 phút, 09:00–18:00' }
         name: { type: string }

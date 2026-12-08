@@ -39,6 +39,7 @@ import com.ttnails.booking_service.users.repository.UserRepository;
 import com.ttnails.booking_service.waitlist.service.WaitlistService;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -58,6 +59,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -263,7 +265,7 @@ public class BookingService {
         if (booking.getConfirmationCode() == null) {
             booking.setConfirmationCode(nextConfirmationCode());
         }
-        booking = bookingRepository.save(booking);
+        booking = saveBookingOrSlotTaken(booking);
 
         List<BookingItem> items = new ArrayList<>();
         LocalDateTime cursor = start;
@@ -285,6 +287,40 @@ public class BookingService {
             cursor = itemEnd;
         }
         return bookingItemRepository.saveAll(items);
+    }
+
+    /**
+     * Lưu booking và đổi lỗi vi phạm unique slot thành {@code 409 SLOT_TAKEN}.
+     *
+     * <p>V7 chỉ đặt unique trên booking còn chặn slot. Nếu hai request đồng thời cùng
+     * vượt bước kiểm tra overlap, unique index vẫn là chốt chặn cuối; trả
+     * {@code SLOT_TAKEN} để frontend reload availability thay vì
+     * {@code DATA_INTEGRITY_VIOLATION}.</p>
+     */
+    private Booking saveBookingOrSlotTaken(Booking booking) {
+        try {
+            return bookingRepository.saveAndFlush(booking);
+        } catch (DataIntegrityViolationException ex) {
+            if (isSlotConstraintViolation(ex)) {
+                throw new AppException(ErrorCode.SLOT_TAKEN);
+            }
+            throw ex;
+        }
+    }
+
+    private boolean isSlotConstraintViolation(DataIntegrityViolationException ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message == null) {
+                continue;
+            }
+            String normalized = message.toLowerCase(Locale.ROOT);
+            if (normalized.contains("uk_booking_active_staff_start")
+                    || normalized.contains("uk_booking_staff_start")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
