@@ -1,0 +1,64 @@
+# =====================================================================
+# Render Blueprint — backend booking-service (Docker)
+#
+# Dùng: Render Dashboard → New → Blueprint → chọn repo này.
+# Render đọc file này, tạo 1 web service Docker và hỏi các biến `sync: false`.
+#
+# Lưu ý:
+#   * Render KHÔNG có managed MySQL → dùng MySQL 8 bên ngoài (Aiven/Railway/...)
+#     và điền SPRING_DATASOURCE_* thủ công.
+#   * Không đặt secret trong file này. Mọi biến nhạy cảm đều `sync: false`.
+#   * Render tự inject PORT; application.properties đã đọc ${PORT}.
+# =====================================================================
+services:
+  - type: web
+    name: ttnails-booking-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    branch: master
+    autoDeploy: true
+    healthCheckPath: /actuator/health
+    # Render free spin down sau ~15 phút không có traffic; cold start 30–60s.
+    envVars:
+      # --- Bắt buộc: secret (>= 64 bytes cho HS512) ---
+      - key: JWT_SECRET_KEY
+        sync: false
+
+      # --- Bắt buộc: MySQL 8 bên ngoài (Aiven/Railway/...) ---
+      # Ví dụ:
+      # jdbc:mysql://HOST:PORT/DB?sslMode=REQUIRED&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+
+      # --- Bắt buộc cho production ---
+      # Mật khẩu admin seed lần đầu. Đổi ngay sau lần login đầu tiên.
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Domain Vercel production + preview (phân tách bằng dấu phẩy).
+      # Ví dụ: https://ttnails.vercel.app,https://*.vercel.app
+      - key: APP_CORS_ALLOWED_ORIGINS
+        sync: false
+
+      # --- Nên đặt ---
+      - key: SPRING_JPA_HIBERNATE_DDL_AUTO
+        value: none
+      - key: SPRING_FLYWAY_ENABLED
+        value: "true"
+      - key: HEALTH_SHOW_DETAILS
+        value: never
+      - key: DB_POOL_SIZE
+        value: "5"
+      # (Tuỳ chọn) URL công khai để Swagger "Try it out" trỏ đúng backend.
+      # Ví dụ: https://ttnails-booking-api.onrender.com
+      - key: APP_OPENAPI_SERVER_URL
+        sync: false
+      # Sandbox/production Fiskaly — để false tới khi có credential thật.
+      - key: FISKALY_ENABLED
+        value: "false"

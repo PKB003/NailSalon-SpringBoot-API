@@ -7,8 +7,13 @@
 
 - **Base URL:** đặt `VITE_API_URL=http://localhost:8080` (backend chạy port 8080, KHÔNG có prefix `/api`).
   Nếu frontend tự nối thêm đường dẫn kiểu `${VITE_API_URL}/auth/login` thì dùng giá trị trên.
-- **CORS:** đã mở sẵn cho `http://localhost:3000` và `http://localhost:5173`
-  (có thể đổi qua property `app.cors.allowed-origins`).
+- **CORS:** mặc định mở cho `http://localhost:3000`, `http://localhost:5173` và `127.0.0.1`
+  tương ứng; production đổi qua `APP_CORS_ALLOWED_ORIGINS` (phân tách bằng dấu phẩy).
+  Hỗ trợ wildcard preview Vercel, ví dụ `https://*.vercel.app`; expose header
+  `Content-Disposition` cho tải CSV.
+- **Production:** backend deploy Render, frontend Vercel — xem
+  [`docs/deploy/render.md`](docs/deploy/render.md). Base URL production là domain Render
+  (`https://<service>.onrender.com`), vẫn không có prefix `/api`.
 - **Auth:** gửi header `Authorization: Bearer <token>` cho mọi endpoint (trừ đăng nhập/đăng ký,
   GET `/services`, GET `/availability`, GET `/bookings/availability`, POST `/bookings`,
   POST `/bookings/lookup`, POST `/bookings/lookup/verify`, POST `/waitlist`,

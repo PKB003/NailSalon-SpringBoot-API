@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 
 @Component
@@ -28,9 +29,28 @@ public class CustomJwtDecoder implements JwtDecoder {
 
     private NimbusJwtDecoder nimbusJwtDecoder;
 
+    /** HS512 cần khoá >= 512 bit = 64 byte; ngắn hơn thì fail-fast lúc khởi động. */
+    private static final int MIN_SECRET_BYTES = 64;
+
+    /**
+     * Fail-fast khi thiếu/ngắn {@code JWT_SECRET_KEY}.
+     *
+     * <p>Production/Render phải set env; nếu không app sẽ chết ngay thay vì chạy với
+     * secret rỗng rồi lỗi 500 mỗi lần verify token. Không log giá trị secret.</p>
+     */
     @PostConstruct
     public void init() {
-        SecretKeySpec spec = new SecretKeySpec(secretKey.getBytes(), "HS512");
+        if (secretKey == null || secretKey.isBlank()) {
+            throw new IllegalStateException(
+                    "JWT_SECRET_KEY must be set (>= 64 bytes for HS512). Set it as an environment variable.");
+        }
+        byte[] keyBytes = secretKey.getBytes(StandardCharsets.UTF_8);
+        if (keyBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "JWT_SECRET_KEY is too short: " + keyBytes.length + " bytes, need >= "
+                            + MIN_SECRET_BYTES + " for HS512. Generate one with: openssl rand -base64 64");
+        }
+        SecretKeySpec spec = new SecretKeySpec(keyBytes, "HS512");
         nimbusJwtDecoder = NimbusJwtDecoder
                 .withSecretKey(spec)
                 .macAlgorithm(MacAlgorithm.HS512)

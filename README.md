@@ -22,7 +22,8 @@ docker compose up --build
 - Flyway tự chạy `V1__init.sql` + `V2__sprint1_staff_availability.sql` +
   `V3__sprint2_booking_v2.sql` + `V4__sprint3_billing_tax_tse.sql` +
   `V5__sprint4_loyalty_voucher_review.sql` +
-  `V6__sprint5_notification_reporting_branch.sql` trước khi Hibernate
+  `V6__sprint5_notification_reporting_branch.sql` +
+  `V7__release_cancelled_slot_unique_key.sql` trước khi Hibernate
   khởi động (`ddl-auto=none`).
 - Lần chạy đầu seed: admin, 6 dịch vụ mẫu, 1 chi nhánh `Europe/Berlin`, 3 thợ
   (Minh/Linh/Hoa) + kỹ năng + ca 09:00–18:00 Mon–Sat trong 14 ngày, `tax_config` (§19),
@@ -50,6 +51,19 @@ export ADMIN_PASSWORD="change-me"
 
 Trên Windows PowerShell dùng `$env:JWT_SECRET_KEY="..."` thay cho `export`.
 
+## Deploy (Render + Vercel)
+
+Backend deploy lên **Render** (Docker), frontend lên **Vercel**.
+
+- Hướng dẫn đầy đủ: [`docs/deploy/render.md`](docs/deploy/render.md)
+- Blueprint: [`render.yaml`](render.yaml) — web service Docker, health check `/actuator/health`
+- Bắt buộc trên Render: `JWT_SECRET_KEY` (≥ 64 byte, fail-fast), `SPRING_DATASOURCE_*`
+  (MySQL 8 ngoài Render), `ADMIN_PASSWORD`, `APP_CORS_ALLOWED_ORIGINS`.
+- CORS hỗ trợ wildcard preview Vercel:
+  `APP_CORS_ALLOWED_ORIGINS=https://<domain>.vercel.app,https://*.vercel.app`
+- Render tự inject `PORT`; `application.properties` đọc `${PORT:${SERVER_PORT:8080}}`.
+- Không commit secret. Không dùng secret dev cho production.
+
 ## Test & coverage
 
 ```bash
@@ -63,7 +77,7 @@ Trên Windows PowerShell dùng `$env:JWT_SECRET_KEY="..."` thay cho `export`.
 - `ApiContractSmokeTest` / `ErrorContractTest` — contract cũ + envelope lỗi + `/v3/api-docs`.
 - `AuthTokenRevocationTest` (3) — token đã logout / token hỏng / thiếu token → `401` +
   envelope `AUTHENTICATION_REQUIRED` (không còn 500 do `AuthenticationServiceException`).
-- `FlywayMigrationTest` — chạy migration V1+V2+V3 trên DB trống (H2 MODE=MySQL).
+- `FlywayMigrationTest` — chạy migration V1→V7 trên DB trống (H2 MODE=MySQL).
 - `BookingConcurrencyTest` — Testcontainers MySQL, 20 thread: cùng thợ + cùng slot →
   đúng **1** thành công, còn lại `409 SLOT_TAKEN`; không có Docker → tự skip.
 - **Sprint 2:**
@@ -110,9 +124,10 @@ Mọi cấu hình nhạy cảm đọc từ biến môi trường (xem [.env.exam
 | Biến | Bắt buộc | Ghi chú |
 |---|---|---|
 | `SPRING_DATASOURCE_*` | ✅ | URL/user/password MySQL |
-| `JWT_SECRET_KEY` | ✅ | ≥ 64 ký tự; production bắt buộc đổi |
+| `JWT_SECRET_KEY` | ✅ | ≥ 64 **byte** (HS512); app fail-fast nếu thiếu/ngắn. Production bắt buộc giá trị mới |
 | `ADMIN_PASSWORD` | production | Bỏ trống → sinh ngẫu nhiên, in 1 lần trong log |
-| `APP_CORS_ALLOWED_ORIGINS` | | Mặc định localhost:3000, localhost:5173 |
+| `APP_CORS_ALLOWED_ORIGINS` | | Mặc định localhost:3000/5173 + 127.0.0.1; hỗ trợ wildcard `https://*.vercel.app` |
+| `PORT` | Render | Render tự inject; local/docker-compose dùng `SERVER_PORT` |
 | `SPRING_JPA_HIBERNATE_DDL_AUTO` | | Mặc định `none`; có thể bật `validate` sau deploy đầu |
 | `FREE_CANCEL_HOURS` | | Mặc định `24` — cutoff huỷ/đổi lịch miễn phí (D4) |
 | `LATE_CANCEL_ACTION` | | `WARN` (mặc định) \| `FEE` \| `BLOCK` — huỷ trong 24h |
@@ -156,6 +171,7 @@ secret thật override bằng env. Không commit `.env`.
 - [Flyway migrate & rollback V4 (Sprint 3)](docs/db/rollback-V4.md)
 - [Flyway migrate & rollback V5 (Sprint 4)](docs/db/rollback-V5.md)
 - [Flyway migrate & rollback V6 (Sprint 5)](docs/db/rollback-V6.md)
+- [Flyway migrate & rollback V7 (giải phóng slot đã huỷ)](docs/db/rollback-V7.md)
 - [Ghi chú Sprint 2 cho frontend (S2-10)](docs/sprint2-frontend-notes.md)
 - [fiskaly SIGN DE — sandbox & tích hợp](docs/tse/fiskaly-setup.md)
 - [Thiết kế TSE — fiskaly SIGN DE (S3)](docs/tse/tse-design.md)
@@ -170,7 +186,8 @@ secret thật override bằng env. Không commit `.env`.
 Đã hoàn thành backend (2026-11-17):
 
 - Schema V2: `branch`, `staff`, `staff_skill`, `staff_shift`, `time_off`, `booking_item`,
-  cột thợ/khung giờ/snapshot giá trên `booking`; unique index `uk_booking_staff_start`.
+  cột thợ/khung giờ/snapshot giá trên `booking`; unique index `uk_booking_active_staff_start`
+  (V7: chỉ áp cho booking còn chặn slot).
 - `GET /availability?date=&serviceIds=&staffId=` (public, engine v2, p95 < 300ms với seed).
 - CRUD thợ/kỹ năng/ca/nghỉ phép: `/staff/**` (RBAC mới `NAIL_TECH/RECEPTIONIST/MANAGER`).
 - `POST /bookings` nhận `serviceIds` (tối đa 3) + `staffId`; booking lưu

@@ -4,7 +4,7 @@
 # =====================================================================
 spring.application.name=booking-service
 
-server.port=${SERVER_PORT:8080}
+server.port=${PORT:${SERVER_PORT:8080}}
 
 # Database
 spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/ttnails?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8}
@@ -25,7 +25,9 @@ spring.flyway.locations=classpath:db/migration
 spring.flyway.baseline-on-migrate=true
 spring.flyway.baseline-version=1
 
-# JWT — BẮT BUỘC đổi secret khi deploy (tối thiểu 64 ký tự base64/plain)
+# JWT — BẮT BUỘC đặt JWT_SECRET_KEY qua biến môi trường (>= 64 bytes cho HS512).
+# App fail-fast lúc khởi động nếu thiếu hoặc ngắn hơn 64 byte.
+# Sinh khoá: openssl rand -base64 64 | tr -d '\n'
 JWT_SECRET_KEY=replace_with_a_long_random_secret_at_least_64_chars
 JWT_VALID_DURATION=3600
 JWT_REFRESH_DURATION=7200
@@ -33,8 +35,10 @@ JWT_REFRESH_DURATION=7200
 # Admin seed (để trống -> mật khẩu ngẫu nhiên in 1 lần trong log)
 ADMIN_PASSWORD=
 
-# CORS — danh sách origin frontend, phân tách bằng dấu phẩy
-app.cors.allowed-origins=${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+# CORS — danh sách origin frontend, phân tách bằng dấu phẩy.
+# Hỗ trợ wildcard pattern cho Vercel preview, ví dụ:
+#   APP_CORS_ALLOWED_ORIGINS=https://ttnails.vercel.app,https://*.vercel.app
+app.cors.allowed-origins=${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173}
 
 # Observability
 management.endpoints.web.exposure.include=health,info,metrics
