@@ -1,5 +1,9 @@
 # Flyway V4 (Sprint 3) — Billing, tax, cash & TSE
 
+> **PostgreSQL 16:** migration chạy trên PostgreSQL. Lệnh MySQL trong tài liệu này chỉ
+> còn giá trị lịch sử; dùng `pg_dump`/`psql` và cú pháp `DROP INDEX <name>;` thay cho
+> `DROP INDEX ... ON`.
+
 ## Trạng thái
 
 - Migration: `src/main/resources/db/migration/V4__sprint3_billing_tax_tse.sql`

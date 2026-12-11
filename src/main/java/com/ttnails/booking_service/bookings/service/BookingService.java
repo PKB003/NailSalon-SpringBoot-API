@@ -164,7 +164,7 @@ public class BookingService {
      * POST /bookings — tạo booking (có token sẽ tự gắn user, không token vẫn đặt như guest).
      *
      * <p>Isolation READ_COMMITTED để sau khi lấy được khóa staff row, truy vấn kiểm tra
-     * overlap đọc được dữ liệu vừa commit của transaction thắng trước đó (MySQL mặc định
+     * overlap đọc được dữ liệu vừa commit của transaction thắng trước đó (PostgreSQL mặc định
      * REPEATABLE READ sẽ đọc snapshot cũ → lọt double booking).</p>
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)

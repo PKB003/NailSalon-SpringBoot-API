@@ -1086,8 +1086,8 @@ INVOICE:<uuid>:POINTS:<CHANNEL>
 ## Chạy thử
 
 ```bash
-docker compose up --build     # Flyway V1..V6 tự migrate; MySQL có healthcheck
-# hoặc local: ./mvnw spring-boot:run (cần MySQL + biến JWT_SECRET_KEY)
+docker compose up --build     # Flyway V1..V7 tự migrate; PostgreSQL có healthcheck
+# hoặc local: ./mvnw spring-boot:run (cần PostgreSQL + biến JWT_SECRET_KEY)
 # login nhanh:
 curl -X POST http://localhost:8080/auth/login -H "Content-Type: application/json" \
   -d '{"emailOrPhone":"admin@gmail.com","password":"<ADMIN_PASSWORD>"}'
@@ -1113,11 +1113,11 @@ curl -X POST http://localhost:8080/bookings -H "Content-Type: application/json" 
   chặn trùng giờ, fail do thiếu skill, auto-assign).
 - `RbacMatrixTest` — 7 test ma trận phân quyền (thợ chỉ thấy lịch mình,
   RECEPTIONIST chỉ đọc, MANAGER không quản trị user, anonymous rules).
-- `BookingConcurrencyTest` — **Testcontainers MySQL**: 20 thread cùng thợ + cùng slot →
+- `BookingConcurrencyTest` — **Testcontainers PostgreSQL**: 20 thread cùng thợ + cùng slot →
   đúng 1 thành công / 19 `SLOT_TAKEN`; nhiều thợ → số thành công = số thợ; multi-service
   giữ đủ `buffer_end`.
 - `ApiContractSmokeTest` / `ErrorContractTest` — contract cũ (register → booking → cancel → 401/403).
-- `FlywayMigrationTest` — chạy V1+V2+V3 trên DB trống (H2 MODE=MySQL), seed branch.
+- `FlywayMigrationTest` — chạy V1+V2+V3 trên DB trống (H2 MODE=PostgreSQL), seed branch.
 - **Sprint 2:**
   - `Sprint2BookingPolicyTest` (10) — status/history/terminal, cancel free/late, reschedule
     cutoff + version, check-in sớm, no-show override + chặn no-show.
@@ -1130,7 +1130,7 @@ curl -X POST http://localhost:8080/bookings -H "Content-Type: application/json" 
   - `FiskalyTseClientTest` (4) — fake HTTP server: auth/cache, PATCH, retry 5xx, 409 → GET.
   - `Sprint3BillingTest` (14) — checkout/split/idempotency, tip, refund, Storno, Z-report,
     VAT/commission, DATEV, DSFinV-K, PDF, deposit, tax engine, cấp số 20 thread.
-  - `FlywayMigrationTest` — chạy V1→V4 trên DB trống (H2 MODE=MySQL).
+  - `FlywayMigrationTest` — chạy V1→V4 trên DB trống (H2 MODE=PostgreSQL).
 - **Sprint 4:** `Sprint4LoyaltyTest` (12) — ledger, QR, redeem/refund, tier, benefit,
   voucher, review, referral, expiry FIFO.
 - **Sprint 5:** `Sprint5NotificationReportingTest` (17) — outbox/retry/DEAD/resend,

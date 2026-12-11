@@ -1,7 +1,7 @@
 # Deploy backend lên Render
 
-Hướng dẫn deploy `booking-service` (Spring Boot + MySQL 8) lên **Render** dạng Docker,
-cấu hình CORS cho frontend đã deploy trên **Vercel**, rồi chạy smoke test.
+Hướng dẫn deploy `booking-service` (Spring Boot + PostgreSQL 16 / Supabase) lên **Render**
+dạng Docker, cấu hình CORS cho frontend đã deploy trên **Vercel**, rồi chạy smoke test.
 
 - Blueprint: [`render.yaml`](../../render.yaml)
 - Dockerfile: [`Dockerfile`](../../Dockerfile)
@@ -15,45 +15,49 @@ cấu hình CORS cho frontend đã deploy trên **Vercel**, rồi chạy smoke t
 | Thứ cần | Ghi chú |
 |---|---|
 | Repo trên GitHub/GitLab (private cũng được) | Render deploy từ nhánh `master` |
-| MySQL 8 bên ngoài | Render **không** có managed MySQL → dùng Aiven / Railway / PlanetScale (MySQL-compatible) |
+| Supabase project (PostgreSQL 16) | Render không có managed PostgreSQL → dùng **Supabase** (hoặc Neon/Aiven Postgres) |
 | Domain Vercel | Domain production, ví dụ `https://ttnails.vercel.app` |
 | `JWT_SECRET_KEY` | ≥ **64 byte** (HS512). App fail-fast nếu thiếu/ngắn |
 | `ADMIN_PASSWORD` | Mật khẩu admin seed lần đầu |
 
 > Render free: web service **spin down sau ~15 phút** không có traffic; request đầu tiên
-> sau đó mất 30–60s (cold start). DB phải là dịch vụ ngoài — DB free của Render cũng
-> spin down và **không phải MySQL**.
+> sau đó mất 30–60s (cold start). Database là dịch vụ ngoài (Supabase).
+>
+> **Quan trọng:** host `db.<project-ref>.supabase.co` chỉ có IPv6, còn Render free
+> **không có IPv6 outbound** → bắt buộc dùng **Session pooler** (IPv4) của Supabase.
 
 ---
 
-## 1. Tạo MySQL 8 (ví dụ Aiven)
+## 1. Tạo PostgreSQL trên Supabase
 
-1. Tạo service **MySQL 8** ở region gần Đức (Aiven `google-europe-west3` / `aws-eu-central-1`).
-2. Tạo database `ttnails` và user ứng dụng (không dùng user admin của Aiven).
-3. Lấy connection string và thêm tham số cho MySQL Connector/J:
+1. Tạo project Supabase ở region gần Đức (`eu-central-1` / Frankfurt).
+2. Vào **Project Settings → Database → Connection string** và chọn **Session pooler**
+   (IPv4). Direct connection chỉ có IPv6 nên **không dùng được với Render free**.
+3. Connection string có dạng:
 
 ```
-jdbc:mysql://HOST:PORT/ttnails?sslMode=REQUIRED&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8
+postgresql://postgres.<project-ref>:<DB_PASSWORD>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
 ```
 
-- `sslMode=REQUIRED`: Aiven/Railway bắt buộc TLS.
-- `allowPublicKeyRetrieval=true`: cần cho `caching_sha2_password` khi không có keystore.
-- `serverTimezone=UTC`: khớp `spring.jpa.properties.hibernate.jdbc.time_zone=UTC`.
-- Aiven có thể yêu cầu CA cert; nếu vậy thêm `&sslMode=VERIFY_CA` và mount CA, hoặc tạm
-  dùng `REQUIRED` cho MVP.
+4. Đổi sang JDBC URL và **bắt buộc** thêm `sslmode=require`:
 
-Tạo user có quyền trên schema (Flyway cần `CREATE`, `ALTER`, `INDEX`, `DROP` — **không**
-dùng user chỉ có `SELECT/INSERT/UPDATE/DELETE`):
-
-```sql
-CREATE DATABASE IF NOT EXISTS ttnails CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'ttnails_app'@'%' IDENTIFIED BY '<strong-password>';
-GRANT ALL PRIVILEGES ON ttnails.* TO 'ttnails_app'@'%';
-FLUSH PRIVILEGES;
 ```
+jdbc:postgresql://aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require
+```
+
+- `SPRING_DATASOURCE_USERNAME` = `postgres.<project-ref>` (chú ý có dấu chấm, không phải
+  chỉ `postgres`).
+- `SPRING_DATASOURCE_PASSWORD` = database password của Supabase (đặt/reset ở
+  **Database → Database password**), không phải anon/service key.
+- Có thể dùng role riêng thay vì `postgres`; role đó cần quyền DDL trên schema `public`
+  (Flyway cần `CREATE`, `ALTER`, `DROP`, `INDEX`).
+- Không đổi schema: giữ `public` (Search Path mặc định).
 
 Flyway sẽ tự chạy `V1` → `V7` ở lần boot đầu tiên (`spring.flyway.enabled=true`,
-`ddl-auto=none`).
+`ddl-auto=none`). Bảng tài khoản tên `app_user` vì `user` là từ khoá PostgreSQL.
+
+> **Pooler mode:** dùng **Session pooler**. Nếu dùng Transaction pooler, thêm
+> `&prepareThreshold=0` vào JDBC URL để tránh lỗi prepared statement.
 
 ---
 
@@ -234,9 +238,9 @@ curl -s "$BASE/v3/api-docs" | head -c 200
 | Biến | Bắt buộc | Ghi chú |
 |---|---|---|
 | `JWT_SECRET_KEY` | ✅ | ≥ 64 byte, fail-fast nếu thiếu/ngắn |
-| `SPRING_DATASOURCE_URL` | ✅ | MySQL 8, `sslMode=REQUIRED` |
-| `SPRING_DATASOURCE_USERNAME` | ✅ | |
-| `SPRING_DATASOURCE_PASSWORD` | ✅ | |
+| `SPRING_DATASOURCE_URL` | ✅ | PostgreSQL/Supabase, **Session pooler** + `sslmode=require` |
+| `SPRING_DATASOURCE_USERNAME` | ✅ | `postgres.<project-ref>` |
+| `SPRING_DATASOURCE_PASSWORD` | ✅ | Database password của Supabase |
 | `ADMIN_PASSWORD` | ✅ | Chỉ dùng lần seed đầu |
 | `APP_CORS_ALLOWED_ORIGINS` | ✅ | Domain Vercel (+ `https://*.vercel.app`) |
 | `SPRING_JPA_HIBERNATE_DDL_AUTO` | | `none` |
@@ -271,9 +275,11 @@ Không cần set: `PORT` (Render inject), `SERVER_PORT` (local/docker-compose).
 | Triệu chứng | Nguyên nhân / cách xử lý |
 |---|---|
 | Deploy fail: `JWT_SECRET_KEY must be set` / `too short` | Chưa set hoặc < 64 byte. `openssl rand -base64 64 \| tr -d '\n'` |
-| `Communications link failure` / timeout DB | Sai host/port, DB chưa cho phép IP Render, hoặc thiếu `sslMode=REQUIRED`. Aiven cần bật "Public access" hoặc IP allowlist |
-| `Public Key Retrieval is not allowed` | Thêm `allowPublicKeyRetrieval=true` |
-| `Access denied for user` | Sai user/password hoặc user thiếu quyền trên schema |
+| `Network is unreachable` / connect timeout tới `db.*.supabase.co` | Đang dùng direct connection (IPv6). Đổi sang **Session pooler** (IPv4) |
+| `The server does not support SSL` / `no pg_hba.conf entry` | Thiếu `?sslmode=require` trong JDBC URL |
+| `password authentication failed for user` | Sai password, hoặc username thiếu suffix `.<project-ref>` khi dùng pooler |
+| `prepared statement "S_1" does not exist` | Đang dùng Transaction pooler → thêm `&prepareThreshold=0` hoặc chuyển sang Session pooler |
+| `relation "app_user" does not exist` | Flyway chưa chạy: kiểm tra `SPRING_FLYWAY_ENABLED=true` và log `Successfully applied 7 migrations` |
 | Flyway `Validate failed` | Có migration đã sửa sau khi chạy. Không sửa file cũ; tạo migration mới hoặc `flyway repair` có kiểm soát |
 | Deploy "no open ports detected" | App không bind `PORT`. Kiểm tra không set `SERVER_PORT` đè; log phải có `Tomcat started on port 10000` |
 | Healthcheck fail dù app chạy | DB chưa sẵn sàng → `/actuator/health` DOWN. Kiểm tra datasource; tăng `start-period` nếu DB chậm |
@@ -288,7 +294,7 @@ Không cần set: `PORT` (Render inject), `SERVER_PORT` (local/docker-compose).
 ## 9. Checklist go-live
 
 - [ ] `JWT_SECRET_KEY` mới, ≥ 64 byte, không nằm trong repo
-- [ ] MySQL 8 ngoài Render, backup tự động bật
+- [ ] Supabase PostgreSQL, dùng Session pooler + `sslmode=require`; backup/PITR của Supabase bật
 - [ ] Flyway chạy đủ `V1`–`V7` (log `Successfully applied 7 migrations`)
 - [ ] `ADMIN_PASSWORD` mạnh, đổi sau login đầu
 - [ ] `APP_CORS_ALLOWED_ORIGINS` có domain Vercel production

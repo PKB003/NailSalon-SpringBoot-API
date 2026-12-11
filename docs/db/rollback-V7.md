@@ -36,7 +36,8 @@ HAVING COUNT(*) > 1;
 ## Script rollback (khi thực sự cần)
 
 ```sql
-DROP INDEX uk_booking_active_staff_start ON booking;
+-- PostgreSQL: index không thuộc ALTER TABLE
+DROP INDEX uk_booking_active_staff_start;
 ALTER TABLE booking DROP COLUMN active_start_at;
 ALTER TABLE booking DROP COLUMN active_staff_id;
 CREATE UNIQUE INDEX uk_booking_staff_start ON booking (staff_id, start_at);

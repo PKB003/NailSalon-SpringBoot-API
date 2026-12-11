@@ -99,7 +99,7 @@ giới hạn/tháng, voucher % + redemption, voucher hết hạn → 409, review
 completed + 1 review/booking + moderation, referral self → 400 + thưởng 2 phía,
 expiry FIFO trừ đúng ledger.
 
-`FlywayMigrationTest` chạy thêm V5 trên DB trống (H2 MODE=MySQL).
+`FlywayMigrationTest` chạy thêm V5 trên DB trống (H2 MODE=PostgreSQL).
 
 Toàn bộ: `.\mvnw verify` → **156 test, BUILD SUCCESS** (4 test concurrency skip khi
 không có Docker).

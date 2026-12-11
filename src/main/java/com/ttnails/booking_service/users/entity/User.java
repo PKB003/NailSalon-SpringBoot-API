@@ -11,7 +11,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 @Entity
-@Table (name = "user")
+@Table(name = "app_user")
 @Getter @Setter
 @NoArgsConstructor
 @AllArgsConstructor

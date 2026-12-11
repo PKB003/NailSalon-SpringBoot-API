@@ -5,8 +5,9 @@
 # Render đọc file này, tạo 1 web service Docker và hỏi các biến `sync: false`.
 #
 # Lưu ý:
-#   * Render KHÔNG có managed MySQL → dùng MySQL 8 bên ngoài (Aiven/Railway/...)
+#   * Render KHÔNG có managed PostgreSQL → dùng Supabase (hoặc Neon/Aiven Postgres)
 #     và điền SPRING_DATASOURCE_* thủ công.
+#   * Supabase direct connection chỉ có IPv6 → dùng SESSION POOLER (IPv4) cho Render.
 #   * Không đặt secret trong file này. Mọi biến nhạy cảm đều `sync: false`.
 #   * Render tự inject PORT; application.properties đã đọc ${PORT}.
 # =====================================================================
@@ -27,9 +28,10 @@ services:
       - key: JWT_SECRET_KEY
         sync: false
 
-      # --- Bắt buộc: MySQL 8 bên ngoài (Aiven/Railway/...) ---
+      # --- Bắt buộc: PostgreSQL 16 (Supabase Session pooler) ---
       # Ví dụ:
-      # jdbc:mysql://HOST:PORT/DB?sslMode=REQUIRED&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8
+      # jdbc:postgresql://aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require
+      # Username dạng: postgres.<project-ref>
       - key: SPRING_DATASOURCE_URL
         sync: false
       - key: SPRING_DATASOURCE_USERNAME
@@ -51,6 +53,8 @@ services:
         value: none
       - key: SPRING_FLYWAY_ENABLED
         value: "true"
+      - key: SPRING_FLYWAY_BASELINE_ON_MIGRATE
+        value: "false"
       - key: HEALTH_SHOW_DETAILS
         value: never
       - key: DB_POOL_SIZE

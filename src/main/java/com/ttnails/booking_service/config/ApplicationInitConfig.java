@@ -40,7 +40,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Seed dữ liệu khởi động — idempotent, chạy cho cả MySQL (Flyway) và H2 (create-drop khi test).
+ * Seed dữ liệu khởi động — idempotent, chạy cho cả PostgreSQL (Flyway) và H2 (create-drop khi test).
  *
  * <p>Thứ tự: admin → dịch vụ → chi nhánh → thợ + kỹ năng → ca làm 14 ngày.
  * Ca làm chỉ sinh cho Mon–Sat (D5: Chủ nhật nghỉ).</p>

@@ -22,7 +22,7 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     boolean existsByReferenceKey(String referenceKey);
 
     /**
-     * Lấy các bản ghi đến hạn và khóa row (SKIP LOCKED không hỗ trợ đồng nhất H2/MySQL
+     * Lấy các bản ghi đến hạn và khóa row (SKIP LOCKED không hỗ trợ đồng nhất H2/PostgreSQL
      * nên dùng pessimistic write; batch nhỏ + fixed delay là đủ cho MVP 1 worker).
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
