@@ -14,15 +14,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * S0-04 + S1-01 — chạy toàn bộ Flyway migration trên DB trống (H2 MODE=MySQL)
+ * S0-04 + S1-01 — chạy toàn bộ Flyway migration trên DB trống (H2 MODE=PostgreSQL)
  * rồi kiểm tra schema của Sprint 0 và Sprint 1.
  *
  * <p>Test này bắt lỗi cú pháp migration ngay trên CI/local mà không cần Docker.
- * Trước khi deploy staging nên chạy thêm {@code flyway:migrate} trên MySQL thật
+ * Trước khi deploy staging nên chạy thêm {@code flyway:migrate} trên PostgreSQL thật
  * (xem docs/db/rollback-V1.md và docs/db/rollback-V2.md).</p>
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:flyway_migration;DB_CLOSE_DELAY=-1;MODE=MySQL;NON_KEYWORDS=USER",
+        "spring.datasource.url=jdbc:h2:mem:flyway_migration;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
@@ -56,7 +56,7 @@ class FlywayMigrationTest {
                 "SELECT COUNT(*) FROM \"flyway_schema_history\"", Integer.class);
         assertThat(applied).isNotNull().isGreaterThanOrEqualTo(2);
 
-        for (String table : new String[]{"user", "user_roles", "services", "booking", "invalid_token"}) {
+        for (String table : new String[]{"app_user", "user_roles", "services", "booking", "invalid_token"}) {
             assertThat(tableCount(table))
                     .as("bảng %s phải tồn tại sau V1__init.sql", table)
                     .isEqualTo(1);

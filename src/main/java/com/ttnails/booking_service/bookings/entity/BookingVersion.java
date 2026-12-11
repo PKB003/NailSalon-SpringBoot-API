@@ -42,7 +42,7 @@ public class BookingVersion {
     private String reason;
 
     @Lob
-    @Column(name = "snapshot_json", nullable = false, columnDefinition = "LONGTEXT")
+    @Column(name = "snapshot_json", nullable = false, columnDefinition = "TEXT")
     private String snapshotJson;
 
     @Column(name = "created_by", length = 36)

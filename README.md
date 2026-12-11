@@ -5,20 +5,20 @@ Backend cho tiệm nail tại Đức: đặt lịch, quản trị khách hàng, 
 
 ## Stack
 
-Java 17 · Spring Boot 3.2 · Spring Security (JWT) · Spring Data JPA · MySQL 8 ·
-Flyway · springdoc OpenAPI · Testcontainers · JaCoCo · Docker multi-stage.
+Java 17 · Spring Boot 3.2 · Spring Security (JWT) · Spring Data JPA · PostgreSQL 16
+(Supabase) · Flyway · springdoc OpenAPI · Testcontainers · JaCoCo · Docker multi-stage.
 
 ## Chạy nhanh với Docker
 
 ```bash
-cp .env.example .env          # điền MYSQL_ROOT_PASSWORD + JWT_SECRET_KEY + ADMIN_PASSWORD
+cp .env.example .env          # điền POSTGRES_PASSWORD + JWT_SECRET_KEY + ADMIN_PASSWORD
 docker compose up --build
 ```
 
 - App: http://localhost:8080
 - Swagger UI: http://localhost:8080/swagger-ui.html
 - Health: http://localhost:8080/actuator/health (Docker healthcheck dùng endpoint này)
-- MySQL có healthcheck; app chỉ start khi MySQL healthy.
+- PostgreSQL 16 có healthcheck; app chỉ start khi PostgreSQL healthy.
 - Flyway tự chạy `V1__init.sql` + `V2__sprint1_staff_availability.sql` +
   `V3__sprint2_booking_v2.sql` + `V4__sprint3_billing_tax_tse.sql` +
   `V5__sprint4_loyalty_voucher_review.sql` +
@@ -29,21 +29,21 @@ docker compose up --build
   (Minh/Linh/Hoa) + kỹ năng + ca 09:00–18:00 Mon–Sat trong 14 ngày, `tax_config` (§19),
   `deposit_policy` (tắt, 20%) và `loyalty_program_config` (D18).
 
-> **Đổi `MYSQL_ROOT_PASSWORD` sau lần chạy đầu?** MySQL chỉ dùng biến này khi khởi tạo
+> **Đổi `POSTGRES_PASSWORD` sau lần chạy đầu?** PostgreSQL chỉ dùng biến này khi khởi tạo
 > volume. Nếu đổi, phải `docker compose down -v` (xoá dữ liệu dev) rồi `up` lại, nếu không
-> app sẽ báo `Access denied for user 'root'`.
+> app sẽ báo `password authentication failed`.
 >
-> Không muốn tạo `.env`? Truyền biến inline, nhưng phải đủ **cả** `MYSQL_ROOT_PASSWORD`
-> và `SPRING_DATASOURCE_PASSWORD` (nếu thiếu, Compose dùng mặc định `root` và sẽ recreate
-> container với sai mật khẩu).
+> Không muốn tạo `.env`? Truyền biến inline, nhưng phải đủ **cả** `POSTGRES_PASSWORD`
+> và `SPRING_DATASOURCE_PASSWORD` (nếu thiếu, Compose dùng mặc định `postgres` và sẽ
+> recreate container với sai mật khẩu).
 
 ## Chạy local (không Docker)
 
 ```bash
-# Yêu cầu: JDK 17+, MySQL 8
-export SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3306/ttnails?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
-export SPRING_DATASOURCE_USERNAME=root
-export SPRING_DATASOURCE_PASSWORD=root
+# Yêu cầu: JDK 17+, PostgreSQL 16
+export SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/ttnails"
+export SPRING_DATASOURCE_USERNAME=postgres
+export SPRING_DATASOURCE_PASSWORD=postgres
 export JWT_SECRET_KEY="$(openssl rand -base64 64 | tr -d '\n')"
 export ADMIN_PASSWORD="change-me"
 ./mvnw spring-boot:run
@@ -58,7 +58,8 @@ Backend deploy lên **Render** (Docker), frontend lên **Vercel**.
 - Hướng dẫn đầy đủ: [`docs/deploy/render.md`](docs/deploy/render.md)
 - Blueprint: [`render.yaml`](render.yaml) — web service Docker, health check `/actuator/health`
 - Bắt buộc trên Render: `JWT_SECRET_KEY` (≥ 64 byte, fail-fast), `SPRING_DATASOURCE_*`
-  (MySQL 8 ngoài Render), `ADMIN_PASSWORD`, `APP_CORS_ALLOWED_ORIGINS`.
+  (Supabase PostgreSQL, **Session pooler** + `sslmode=require`), `ADMIN_PASSWORD`,
+  `APP_CORS_ALLOWED_ORIGINS`.
 - CORS hỗ trợ wildcard preview Vercel:
   `APP_CORS_ALLOWED_ORIGINS=https://<domain>.vercel.app,https://*.vercel.app`
 - Render tự inject `PORT`; `application.properties` đọc `${PORT:${SERVER_PORT:8080}}`.
@@ -77,8 +78,8 @@ Backend deploy lên **Render** (Docker), frontend lên **Vercel**.
 - `ApiContractSmokeTest` / `ErrorContractTest` — contract cũ + envelope lỗi + `/v3/api-docs`.
 - `AuthTokenRevocationTest` (3) — token đã logout / token hỏng / thiếu token → `401` +
   envelope `AUTHENTICATION_REQUIRED` (không còn 500 do `AuthenticationServiceException`).
-- `FlywayMigrationTest` — chạy migration V1→V7 trên DB trống (H2 MODE=MySQL).
-- `BookingConcurrencyTest` — Testcontainers MySQL, 20 thread: cùng thợ + cùng slot →
+- `FlywayMigrationTest` — chạy migration V1→V7 trên DB trống (H2 MODE=PostgreSQL).
+- `BookingConcurrencyTest` — Testcontainers PostgreSQL, 20 thread: cùng thợ + cùng slot →
   đúng **1** thành công, còn lại `409 SLOT_TAKEN`; không có Docker → tự skip.
 - **Sprint 2:**
   - `Sprint2BookingPolicyTest` (10) — state machine/history, cancel free/late (WARN),
@@ -96,7 +97,7 @@ Backend deploy lên **Render** (Docker), frontend lên **Vercel**.
   - `Sprint3BillingTest` (14) — checkout/split/idempotency, tip 80/20, refund, Storno,
     Z-report, VAT/commission, DATEV, DSFinV-K, PDF §14, deposit, tax engine,
     chuyển §19 ↔ 19%, cấp số hoá đơn 20 thread.
-  - `FlywayMigrationTest` — chạy V1→V4 trên DB trống (H2 MODE=MySQL).
+  - `FlywayMigrationTest` — chạy V1→V4 trên DB trống (H2 MODE=PostgreSQL).
 - **Sprint 4:**
   - `Sprint4LoyaltyTest` (12) — welcome idempotent + `balance = SUM(ledger)`, earn trên
     net service, QR scan 2 lần chỉ cộng 1 lần, redeem vượt cap → 400, refund hoàn điểm
@@ -112,7 +113,7 @@ Backend deploy lên **Render** (Docker), frontend lên **Vercel**.
     dashboard filter + widget thuế; API chi nhánh public + timezone riêng; danh sách outbox + resend.
   - `NotificationSenderTest` (2) — `SmtpEmailSender` gửi tới SMTP server loopback;
     `TwilioSmsSender` POST đúng form + Basic auth qua mock HTTP.
-  - `FlywayMigrationTest` — chạy V1→V7 trên DB trống (H2 MODE=MySQL), gồm regression
+  - `FlywayMigrationTest` — chạy V1→V7 trên DB trống (H2 MODE=PostgreSQL), gồm regression
     slot của booking đã huỷ được giải phóng.
 - JaCoCo gate: instruction coverage ≥ 25% (S1 thực tế ~73%, line ~77%, branch ~52%).
   Mục tiêu dài hạn theo Plan §7.3: line ≥ 70%, branch ≥ 60%.
@@ -123,7 +124,7 @@ Mọi cấu hình nhạy cảm đọc từ biến môi trường (xem [.env.exam
 
 | Biến | Bắt buộc | Ghi chú |
 |---|---|---|
-| `SPRING_DATASOURCE_*` | ✅ | URL/user/password MySQL |
+| `SPRING_DATASOURCE_*` | ✅ | URL/user/password PostgreSQL (Supabase dùng Session pooler + `sslmode=require`) |
 | `JWT_SECRET_KEY` | ✅ | ≥ 64 **byte** (HS512); app fail-fast nếu thiếu/ngắn. Production bắt buộc giá trị mới |
 | `ADMIN_PASSWORD` | production | Bỏ trống → sinh ngẫu nhiên, in 1 lần trong log |
 | `APP_CORS_ALLOWED_ORIGINS` | | Mặc định localhost:3000/5173 + 127.0.0.1; hỗ trợ wildcard `https://*.vercel.app` |

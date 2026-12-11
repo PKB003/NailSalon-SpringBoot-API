@@ -47,11 +47,11 @@ public class AuditLog {
     private String entityId;
 
     @Lob
-    @Column(name = "before_json", columnDefinition = "LONGTEXT")
+    @Column(name = "before_json", columnDefinition = "TEXT")
     private String beforeJson;
 
     @Lob
-    @Column(name = "after_json", columnDefinition = "LONGTEXT")
+    @Column(name = "after_json", columnDefinition = "TEXT")
     private String afterJson;
 
     @Column(length = 500)

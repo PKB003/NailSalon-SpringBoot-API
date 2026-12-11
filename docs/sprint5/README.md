@@ -165,7 +165,7 @@ Tắt job nền khi test: `app.notification.worker-enabled=false`,
 `NotificationSenderTest` (2 test): `SmtpEmailSender` gửi tới SMTP server loopback;
 `TwilioSmsSender` POST đúng form + Basic auth qua mock HTTP.
 
-`FlywayMigrationTest` chạy V1–V7 trên DB trống (H2 MODE=MySQL), gồm test V7:
+`FlywayMigrationTest` chạy V1–V7 trên DB trống (H2 MODE=PostgreSQL), gồm test V7:
 booking terminal cùng slot được phép, 2 booking active cùng slot bị chặn, và huỷ booking
 xong đặt lại đúng slot thành công.
 

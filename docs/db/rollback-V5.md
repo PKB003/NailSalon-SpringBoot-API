@@ -1,5 +1,8 @@
 # Rollback V5 — Sprint 4 loyalty / voucher / review
 
+> **PostgreSQL 16:** migration chạy trên PostgreSQL. Lệnh MySQL trong tài liệu này chỉ
+> còn giá trị lịch sử; dùng `pg_dump`/`psql` và cú pháp `DROP INDEX <name>;`.
+
 Migration: `src/main/resources/db/migration/V5__sprint4_loyalty_voucher_review.sql`
 
 ## Nguyên tắc

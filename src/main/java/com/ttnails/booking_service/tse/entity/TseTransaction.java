@@ -57,7 +57,7 @@ public class TseTransaction {
     private String receiptType;
 
     /** Snapshot ngắn gọn gửi TSE — không chứa PII khách. */
-    @Column(name = "receipt_json", columnDefinition = "LONGTEXT")
+    @Column(name = "receipt_json", columnDefinition = "TEXT")
     private String receiptJson;
 
     @Column(name = "signature_algorithm", length = 64)

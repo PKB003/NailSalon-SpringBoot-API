@@ -1,5 +1,9 @@
 # Flyway V3 (Sprint 2) — Booking v2: policy, waitlist, no-show, audit
 
+> **PostgreSQL 16:** migration chạy trên PostgreSQL. Các lệnh MySQL (`SHOW ...`,
+> `ALTER TABLE ... DROP INDEX`) bên dưới chỉ còn giá trị lịch sử; trên PostgreSQL dùng
+> `psql`, `DROP INDEX <name>;`, `ALTER TABLE ... DROP CONSTRAINT ...;`.
+
 ## Trạng thái
 
 - Migration: `src/main/resources/db/migration/V3__sprint2_booking_v2.sql`

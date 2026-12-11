@@ -47,7 +47,7 @@ public class IdempotencyRecord {
     private String status;
 
     @Lob
-    @Column(name = "response_json", columnDefinition = "LONGTEXT")
+    @Column(name = "response_json", columnDefinition = "TEXT")
     private String responseJson;
 
     @Column(name = "created_at", nullable = false)

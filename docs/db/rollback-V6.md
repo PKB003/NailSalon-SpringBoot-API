@@ -22,16 +22,16 @@ SELECT COUNT(*) FROM booking WHERE branch_id IS NOT NULL;
 ## Script rollback (khi thực sự cần)
 
 ```sql
--- 1. Multi-branch
-DROP INDEX idx_booking_branch_start ON booking;
-ALTER TABLE booking DROP FOREIGN KEY fk_booking_branch;
+-- 1. Multi-branch (PostgreSQL)
+DROP INDEX idx_booking_branch_start;
+ALTER TABLE booking DROP CONSTRAINT fk_booking_branch;
 ALTER TABLE booking DROP COLUMN branch_id;
 
 -- 2. Notification
-DROP INDEX idx_notification_outbox_branch ON notification_outbox;
-DROP INDEX idx_notification_outbox_due ON notification_outbox;
+DROP INDEX idx_notification_outbox_branch;
+DROP INDEX idx_notification_outbox_due;
 DROP TABLE IF EXISTS notification_outbox;
-DROP INDEX idx_notification_template_code ON notification_template;
+DROP INDEX idx_notification_template_code;
 DROP TABLE IF EXISTS notification_template;
 ```
 

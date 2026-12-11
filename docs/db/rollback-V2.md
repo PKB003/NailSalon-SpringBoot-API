@@ -1,5 +1,10 @@
 # Flyway V2 (Sprint 1) — Staff & Availability Engine: migrate & rollback
 
+> **PostgreSQL 16:** từ bản port này migration chạy trên PostgreSQL. Các lệnh MySQL
+> (`SHOW ...`, `DROP INDEX ... ON`, `ALTER TABLE ... DROP FOREIGN KEY`, `UPDATE ... JOIN`)
+> bên dưới chỉ còn giá trị lịch sử. Trên PostgreSQL dùng `psql` (`\d`, `DROP INDEX <name>;`,
+> `ALTER TABLE ... DROP CONSTRAINT ...;`, `UPDATE ... FROM ...`).
+
 ## Trạng thái
 
 - Migration: `src/main/resources/db/migration/V2__sprint1_staff_availability.sql`

@@ -29,7 +29,8 @@ public class InvoiceLine {
     @Column(name = "invoice_id", nullable = false)
     private UUID invoiceId;
 
-    @Column(nullable = false)
+    /** `position` là từ khoá PostgreSQL → cột `line_position`, JSON vẫn trả `position`. */
+    @Column(name = "line_position", nullable = false)
     private int position;
 
     /** SERVICE | ADDON | TIP */
