@@ -150,6 +150,16 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
+			<!-- Thứ tự test cố định: mặc định "filesystem" phụ thuộc OS/filesystem nên
+			     Windows (local) và Linux (CI) có thể chạy khác thứ tự, làm lộ lỗi do
+			     các test dùng chung DB H2 in-memory. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<runOrder>alphabetical</runOrder>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>

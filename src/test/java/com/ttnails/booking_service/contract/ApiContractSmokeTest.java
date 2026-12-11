@@ -163,7 +163,13 @@ class ApiContractSmokeTest {
                 .andExpect(jsonPath("$.data.currency").value("EUR"))
                 .andExpect(jsonPath("$.data.priceSnapshot").isNumber())
                 .andReturn();
-        long bookingId = getBody(bookingResult).get("data").get("id").asLong();
+        JsonNode createdBooking = getBody(bookingResult).get("data");
+        long bookingId = createdBooking.get("id").asLong();
+        // Thợ do hệ thống tự chọn (không truyền staffId) — lấy từ response thay vì
+        // hardcode tên seed: các test khác dùng chung DB H2 có thể đã chiếm slot của
+        // Minh/Linh/Hoa nên thợ được chọn phụ thuộc thứ tự chạy test.
+        long assignedStaffId = createdBooking.get("staffId").asLong();
+        String assignedStaffName = createdBooking.get("staffName").asText();
 
         // 7. GET /bookings/my
         mockMvc.perform(get("/bookings/my").header("Authorization", "Bearer " + userToken2))
@@ -193,15 +199,17 @@ class ApiContractSmokeTest {
                 .andExpect(jsonPath("$.data.bookingsTrend").exists())
                 .andExpect(jsonPath("$.data.revenueTrend").exists());
 
-        // 9. PATCH /bookings/:id/status (admin)
+        // 9. PATCH /bookings/:id/status (admin) — alias tiếng Đức phải khớp thợ đã gán
         mockMvc.perform(patch("/bookings/" + bookingId + "/status")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"bestätigt\",\"employee\":\"Minh\"}"))
+                        .content("{\"status\":\"bestätigt\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("bestätigt"))
-                .andExpect(jsonPath("$.data.employee").value("Minh"))
-                .andExpect(jsonPath("$.data.mitarbeiter").value("Minh"))
+                .andExpect(jsonPath("$.data.staffId").value((int) assignedStaffId))
+                .andExpect(jsonPath("$.data.staffName").value(assignedStaffName))
+                .andExpect(jsonPath("$.data.employee").value(assignedStaffName))
+                .andExpect(jsonPath("$.data.mitarbeiter").value(assignedStaffName))
                 .andExpect(jsonPath("$.data.price").isNotEmpty());
 
         // 9b. COMPLETION_TOO_EARLY: lịch ngày mai chưa tới giờ mà đóng hoàn tất → 409
