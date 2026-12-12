@@ -53,8 +53,13 @@ services:
         value: none
       - key: SPRING_FLYWAY_ENABLED
         value: "true"
+      # Supabase tạo sẵn public.spatial_ref_sys (PostGIS) → schema không trống.
+      # baseline ở version 0 để Flyway vẫn chạy V1→V7 (baseline version 1 sẽ
+      # bỏ qua V1 → lỗi relation "app_user" does not exist).
       - key: SPRING_FLYWAY_BASELINE_ON_MIGRATE
-        value: "false"
+        value: "true"
+      - key: SPRING_FLYWAY_BASELINE_VERSION
+        value: "0"
       - key: HEALTH_SHOW_DETAILS
         value: never
       - key: DB_POOL_SIZE
