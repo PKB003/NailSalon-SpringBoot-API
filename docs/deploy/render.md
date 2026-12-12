@@ -56,6 +56,11 @@ jdbc:postgresql://aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=r
 Flyway sẽ tự chạy `V1` → `V7` ở lần boot đầu tiên (`spring.flyway.enabled=true`,
 `ddl-auto=none`). Bảng tài khoản tên `app_user` vì `user` là từ khoá PostgreSQL.
 
+> **Lưu ý baseline:** Supabase tạo sẵn `public.spatial_ref_sys` (PostGIS) nên schema
+> không trống. Vì vậy `render.yaml` đặt `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` +
+> `SPRING_FLYWAY_BASELINE_VERSION=0` để Flyway baseline ở version 0 rồi vẫn chạy đủ
+> V1→V7. Chi tiết + cách xử lý khi kẹt: mục 8.1.
+
 > **Pooler mode:** dùng **Session pooler**. Nếu dùng Transaction pooler, thêm
 > `&prepareThreshold=0` vào JDBC URL để tránh lỗi prepared statement.
 
@@ -245,6 +250,8 @@ curl -s "$BASE/v3/api-docs" | head -c 200
 | `APP_CORS_ALLOWED_ORIGINS` | ✅ | Domain Vercel (+ `https://*.vercel.app`) |
 | `SPRING_JPA_HIBERNATE_DDL_AUTO` | | `none` |
 | `SPRING_FLYWAY_ENABLED` | | `true` |
+| `SPRING_FLYWAY_BASELINE_ON_MIGRATE` | | `true` trên Supabase (schema có sẵn `spatial_ref_sys`) |
+| `SPRING_FLYWAY_BASELINE_VERSION` | | **`0`** — baseline ở 0 để không bỏ qua V1 |
 | `DB_POOL_SIZE` | | `5` cho free tier (tránh vượt max connection của DB free) |
 | `HEALTH_SHOW_DETAILS` | | `never` |
 | `GUEST_LOOKUP_EXPOSE_OTP` | | **`false`** ở production |
@@ -280,6 +287,8 @@ Không cần set: `PORT` (Render inject), `SERVER_PORT` (local/docker-compose).
 | `password authentication failed for user` | Sai password, hoặc username thiếu suffix `.<project-ref>` khi dùng pooler |
 | `prepared statement "S_1" does not exist` | Đang dùng Transaction pooler → thêm `&prepareThreshold=0` hoặc chuyển sang Session pooler |
 | `relation "app_user" does not exist` | Flyway chưa chạy: kiểm tra `SPRING_FLYWAY_ENABLED=true` và log `Successfully applied 7 migrations` |
+| `Current version of schema "public": 1` rồi `relation "app_user" does not exist` | Đã baseline ở version 1 → Flyway bỏ qua V1. Đặt `SPRING_FLYWAY_BASELINE_VERSION=0` (xem mục 8.1) |
+| `Found non-empty schema(s) "public" but no schema history table` | Supabase có sẵn `public.spatial_ref_sys` (PostGIS) và `baseline-on-migrate=false`. Bật baseline ở version 0 (xem mục 8.1) |
 | Flyway `Validate failed` | Có migration đã sửa sau khi chạy. Không sửa file cũ; tạo migration mới hoặc `flyway repair` có kiểm soát |
 | Deploy "no open ports detected" | App không bind `PORT`. Kiểm tra không set `SERVER_PORT` đè; log phải có `Tomcat started on port 10000` |
 | Healthcheck fail dù app chạy | DB chưa sẵn sàng → `/actuator/health` DOWN. Kiểm tra datasource; tăng `start-period` nếu DB chậm |
@@ -288,6 +297,50 @@ Không cần set: `PORT` (Render inject), `SERVER_PORT` (local/docker-compose).
 | Login 401 ngay sau deploy | DB đã có admin cũ → `ADMIN_PASSWORD` không ghi đè. Reset qua DB hoặc endpoint admin |
 | 502 sau thời gian idle | Free tier đã sleep → cold start. Retry sau 30–60s |
 | OutOfMemory trên free (512MB) | Giảm `DB_POOL_SIZE`, tắt `NOTIFICATION_*` nếu cần; `JAVA_OPTS` đã đặt `MaxRAMPercentage=75` |
+
+### 8.1 Schema `public` không trống ở lần deploy đầu (Supabase)
+
+Supabase cài PostGIS sẵn và tạo bảng `public.spatial_ref_sys`, nên `public` **không
+trống** ngay từ đầu. Flyway có hai cách xử lý:
+
+- **Khuyến nghị:** cho phép baseline nhưng ở **version 0** — Flyway ghi một bản ghi
+  baseline (không đánh số migration nào) rồi vẫn chạy đủ `V1` → `V7`:
+
+  ```
+  SPRING_FLYWAY_BASELINE_ON_MIGRATE=true
+  SPRING_FLYWAY_BASELINE_VERSION=0
+  ```
+
+  `render.yaml` đã set sẵn. **Không** để `BASELINE_VERSION=1`: Flyway sẽ coi V1 đã
+  chạy, bỏ qua nó, rồi V2 fail vì `app_user` chưa tồn tại.
+
+- Nếu muốn giữ `baseline-on-migrate=false`: phải làm `public` trống bằng cách bỏ
+  PostGIS (`drop extension postgis cascade;` — chỉ khi backend không dùng PostGIS)
+  hoặc chuyển bảng đi chỗ khác.
+
+Kiểm tra state trước khi redeploy (DB mới, chưa có dữ liệu thật):
+
+```sql
+select installed_rank, version, description, type, success, installed_on
+from flyway_schema_history order by installed_rank;
+
+select table_name
+from information_schema.tables
+where table_schema = 'public' order by table_name;
+```
+
+Nếu lần chạy trước đã tạo bảng dở dang, dọn sạch rồi redeploy:
+
+```sql
+drop schema public cascade;
+create schema public;
+grant all on schema public to postgres;
+grant usage on schema public to anon, authenticated, service_role;
+grant all on schema public to service_role;
+```
+
+Sau đó **Restart service**. Log đúng phải là `Successfully applied 7 migrations` (không
+phải "Current version ...: 1" rồi nhảy V2).
 
 ---
 
